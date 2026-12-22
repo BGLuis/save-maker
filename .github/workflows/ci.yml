@@ -46,3 +46,43 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           pytest -v
+
+  go:
+    name: Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l cmd pkg)
+          if [ -n "$unformatted" ]; then
+            echo "::error::Arquivos fora do gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      # O -race precisa de CGO; o binário distribuído continua sem CGO (abaixo).
+      - name: go test
+        run: go test -race ./...
+
+      - name: build linux e windows
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/save-maker
+          GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/save-maker
+          GOOS=windows GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/save-maker
