@@ -1,0 +1,483 @@
+package save
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/marshal"
+	"github.com/BGLuis/save-maker/pkg/wolf"
+)
+
+const fixtures = "../../tests/fixtures/"
+
+func copyFixture(t *testing.T, src string) string {
+	t.Helper()
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "save", filepath.Base(src))
+	os.MkdirAll(filepath.Dir(dst), 0o755)
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+func mustOpen(t *testing.T, path string) *File {
+	t.Helper()
+	f, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func mustEdit(t *testing.T, f *File, fn func(Document) error) {
+	t.Helper()
+	if err := f.Edit(fn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func saveAndReopen(t *testing.T, f *File) *File {
+	t.Helper()
+	if err := f.Save(""); err != nil {
+		t.Fatal(err)
+	}
+	return mustOpen(t, f.Path)
+}
+
+func gold(t *testing.T, f *File) int {
+	t.Helper()
+	g, ok := f.Doc.Gold()
+	if !ok {
+		t.Fatal("ouro não encontrado")
+	}
+	return g
+}
+
+func findItem(items []Item, id string) (Item, bool) {
+	for _, it := range items {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return Item{}, false
+}
+
+// Sem edição, os formatos cujo codificador é determinístico precisam sair
+// idênticos ao arquivo do motor.
+func TestUntouchedSaveIsByteIdentical(t *testing.T) {
+	for _, src := range []string{
+		fixtures + "file2.rpgsave", fixtures + "sample.rvdata2", fixtures + "sample.rvdata",
+		fixtures + "sample.rxdata", "testdata/Save01.lsd",
+	} {
+		raw, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := mustOpen(t, src).Doc.Bytes()
+		if err != nil || !bytes.Equal(out, bytes.TrimSpace(raw)) && !bytes.Equal(out, raw) {
+			t.Errorf("%s: %d bytes, esperava %d (%v)", src, len(out), len(raw), err)
+		}
+	}
+}
+
+// Toda edição oferecida pela interface precisa sobreviver a gravar e reabrir.
+func TestEditsPersistInEveryFormat(t *testing.T) {
+	cases := []struct {
+		src           string
+		engine, actor string
+		stat          string
+		item          string
+		hasSwitch     bool
+	}{
+		{fixtures + "file2.rpgsave", "RPG Maker MV", "1", "atk_plus", "3", true},
+		{fixtures + "sample.rmmzsave", "RPG Maker MZ", "1", "hp", "3", true},
+		{fixtures + "sample.rvdata2", "RPG Maker VX Ace", "1", "hp", "3", true},
+		{fixtures + "sample.rvdata", "RPG Maker VX", "1", "hp", "3", true},
+		{fixtures + "sample.rxdata", "RPG Maker XP", "1", "hp", "3", true},
+		{"testdata/Save01.lsd", "RPG Maker 2000/2003", "3", "hp", "5", true},
+	}
+	for _, c := range cases {
+		t.Run(filepath.Base(c.src), func(t *testing.T) {
+			f := mustOpen(t, copyFixture(t, c.src))
+			if f.Doc.Engine() != c.engine {
+				t.Errorf("motor %q", f.Doc.Engine())
+			}
+			mustEdit(t, f, func(d Document) error { return d.SetGold(54321) })
+			mustEdit(t, f, func(d Document) error { return d.SetItem(gamedb.Items, c.item, 42) })
+			mustEdit(t, f, func(d Document) error { return d.SetSwitch(7, true) })
+			mustEdit(t, f, func(d Document) error { return d.SetVariable(9, "-12") })
+			mustEdit(t, f, func(d Document) error { return d.SetActor(c.actor, "level", 30) })
+			mustEdit(t, f, func(d Document) error { return d.SetActor(c.actor, c.stat, 77) })
+
+			f = saveAndReopen(t, f)
+			if gold(t, f) != 54321 {
+				t.Errorf("ouro %d", gold(t, f))
+			}
+			if it, _ := findItem(f.Doc.Items(gamedb.Items), c.item); it.Quantity != 42 {
+				t.Errorf("item: %+v", it)
+			}
+			if sw := f.Doc.Switches(); len(sw) < 7 || !sw[6].Value || sw[6].ID != 7 {
+				t.Error("switch 7 não ficou ligado")
+			}
+			if v := f.Doc.Variables(); len(v) < 9 || v[8].Value != "-12" || v[8].ID != 9 {
+				t.Error("variável 9 não foi gravada")
+			}
+			for _, a := range f.Doc.Actors() {
+				if a.ID != c.actor {
+					continue
+				}
+				if lv, _ := a.Stat("level"); lv != 30 {
+					t.Errorf("nível %d", lv)
+				}
+				if v, _ := a.Stat(c.stat); v != 77 {
+					t.Errorf("%s = %d", c.stat, v)
+				}
+				return
+			}
+			t.Error("personagem sumiu")
+		})
+	}
+}
+
+// Valores obtidos com o liblcf, que gravou o arquivo.
+func TestLSDMatchesLiblcf(t *testing.T) {
+	d := mustOpen(t, "testdata/Save01.lsd").Doc
+	if g, _ := d.Gold(); g != 12345 {
+		t.Errorf("ouro %d", g)
+	}
+	if clock, steps := d.Progress(); clock != "01:02:05" || steps != 678 {
+		t.Errorf("progresso %s %d", clock, steps)
+	}
+	want := []Item{{"2", "Item #2", 3}, {"9", "Item #9", 1}}
+	if got := d.Items(gamedb.Items); !reflect.DeepEqual(got, want) {
+		t.Errorf("itens %+v", got)
+	}
+	if v := d.Variables(); len(v) != 3 || v[1].Value != "-7" || v[2].Value != "100000" {
+		t.Errorf("variáveis %+v", v)
+	}
+	a := d.Actors()
+	if len(a) != 2 || a[0].Name != "Alex" || !a[0].InParty || a[1].Name != "Personagem #3" || a[1].InParty {
+		t.Fatalf("personagens %+v", a)
+	}
+	if hp, _ := a[0].Stat("hp"); hp != 230 {
+		t.Errorf("hp %d", hp)
+	}
+	if err := d.SetItem(gamedb.Items, "2", 100); err == nil {
+		t.Error("quantidade é um byte e o motor limita a 99; esperava erro")
+	}
+}
+
+func TestLevelBringsExperience(t *testing.T) {
+	f := mustOpen(t, copyFixture(t, fixtures+"file2.rpgsave"))
+	mustEdit(t, f, func(d Document) error { return d.SetActor("1", "level", 2) })
+	low, _ := f.Doc.Actors()[0].Stat("exp")
+	mustEdit(t, f, func(d Document) error { return d.SetActor("1", "level", 50) })
+	high, _ := f.Doc.Actors()[0].Stat("exp")
+	if low <= 0 || high <= low {
+		t.Errorf("exp do nível 2 = %d, do nível 50 = %d", low, high)
+	}
+}
+
+func TestVariableKeepsItsType(t *testing.T) {
+	d, err := Decode("a.json", []byte(`{"party":{"_gold":1},"variables":{"_data":[null,"12",3,true,[1]]}}`), &gamedb.DB{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetVariable(1, "99"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetVariable(2, "4"); err != nil {
+		t.Fatal(err)
+	}
+	if d.SetVariable(3, "talvez") == nil || d.SetVariable(4, "1") == nil {
+		t.Error("troca de tipo deveria falhar")
+	}
+	out, _ := d.Bytes()
+	if want := `{"party":{"_gold":1},"variables":{"_data":[null,"99",4,true,[1]]}}`; string(out) != want {
+		t.Errorf("got %s", out)
+	}
+}
+
+func TestContainersRoundTrip(t *testing.T) {
+	text := `{"party":{"_gold":7,"n":"ação 剣"}}`
+	for _, name := range []string{"none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8", "none+lzstring", "zlib+lzstring", "none+base64"} {
+		raw, err := Import([]byte(text), name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		v, box, err := decodeJSON(raw)
+		if err != nil || box.String() != name {
+			t.Errorf("%s: detectado %q (%v)", name, box, err)
+			continue
+		}
+		if got := (container{outer: "none"}).encode(v); string(got) != text {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestExportImportRestoresTheOriginal(t *testing.T) {
+	raw, _ := os.ReadFile(fixtures + "file2.rpgsave")
+	out, err := Import(mustOpen(t, fixtures+"file2.rpgsave").Export(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out, bytes.TrimSpace(raw)) {
+		t.Error("export + import não devolveu o save original")
+	}
+	if _, err := Import(mustOpen(t, fixtures+"sample.rvdata2").Export(), ""); err == nil {
+		t.Error("resumo de save Ruby não pode ser importado")
+	}
+	if _, err := Import([]byte(`{"party":{}}`), ""); err == nil {
+		t.Error("sem compressão conhecida o jogo não leria o resultado; esperava erro")
+	}
+}
+
+func TestUndoRedoAndFailedEdit(t *testing.T) {
+	f := mustOpen(t, copyFixture(t, fixtures+"sample.rvdata2"))
+	start := gold(t, f)
+	mustEdit(t, f, func(d Document) error { return d.SetGold(1) })
+	mustEdit(t, f, func(d Document) error { return d.SetGold(2) })
+	f.Undo()
+	if gold(t, f) != 1 || !f.Dirty() {
+		t.Errorf("após desfazer: %d", gold(t, f))
+	}
+	f.Undo()
+	if gold(t, f) != start || f.Dirty() || f.CanUndo() {
+		t.Error("desfazer tudo deveria voltar ao arquivo original")
+	}
+	f.Redo()
+	f.Redo()
+	if gold(t, f) != 2 || f.CanRedo() {
+		t.Errorf("após refazer: %d", gold(t, f))
+	}
+	err := f.Edit(func(d Document) error {
+		d.SetGold(999)
+		return d.SetActor("1", "inexistente", 1)
+	})
+	if err == nil || gold(t, f) != 2 {
+		t.Error("edição que falha no meio não pode deixar metade aplicada")
+	}
+}
+
+func TestBackupKeepsVersionBeforeTheSession(t *testing.T) {
+	path := copyFixture(t, fixtures+"sample.rmmzsave")
+	original, _ := os.ReadFile(path)
+	f := mustOpen(t, path)
+	for _, g := range []int{10, 20} {
+		mustEdit(t, f, func(d Document) error { return d.SetGold(g) })
+		if err := f.Save(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backup, err := os.ReadFile(path + ".bak")
+	if err != nil || !bytes.Equal(backup, original) {
+		t.Error("o segundo salvamento sobrescreveu o backup do original")
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*.tmp")); len(left) > 0 {
+		t.Errorf("sobraram temporários: %v", left)
+	}
+}
+
+func TestInventoryMergesGameDatabase(t *testing.T) {
+	f := mustOpen(t, fixtures+"file2.rpgsave")
+	if !f.DB.Loaded() {
+		t.Fatal("tests/fixtures/data não foi encontrado")
+	}
+	inSave, all := f.Inventory(gamedb.Items, false), f.Inventory(gamedb.Items, true)
+	if len(all) <= len(inSave) {
+		t.Fatalf("catálogo não acrescentou itens: %d e %d", len(inSave), len(all))
+	}
+	seen := map[string]bool{}
+	for _, it := range all {
+		if seen[it.ID] {
+			t.Errorf("item %s repetido", it.ID)
+		}
+		seen[it.ID] = true
+	}
+}
+
+func TestRejectsFilesThatAreNotSaves(t *testing.T) {
+	db := &gamedb.DB{}
+	for name, data := range map[string]string{
+		"vazio.rpgsave":  "",
+		"lixo.rpgsave":   "isto não é um save",
+		"global.rpgsave": `[null,{"title":"x"}]`,
+		"config.rpgsave": `{"alwaysDash":true}`,
+		"a.sav":          "texto",
+		"a.rvdata2":      "\x04\x08[\x00",
+		"a.lsd":          "\x0bLcfSaveData\x64\x7f",
+	} {
+		if _, err := Decode(name, []byte(data), db); err == nil {
+			t.Errorf("%s deveria falhar", name)
+		}
+	}
+}
+
+func TestTreeEditsAnyValue(t *testing.T) {
+	d, err := Decode("a.json", []byte(`{"party":{"_gold":1,"list":["a",2]}}`), &gamedb.DB{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := d.(Tree)
+	if err := tree.SetNode([]string{"party", "list", "1"}, "5.5"); err != nil {
+		t.Fatal(err)
+	}
+	if tree.SetNode([]string{"party", "list", "1"}, "abc") == nil || tree.SetNode([]string{"party", "nada"}, "1") == nil {
+		t.Error("esperava erro")
+	}
+	nodes, _ := tree.Children([]string{"party", "list"})
+	want := []Node{{"0", "string", "a", 0}, {"1", "number", "5.5", 0}}
+	if !reflect.DeepEqual(nodes, want) {
+		t.Errorf("got %+v", nodes)
+	}
+}
+
+func aceSave(t *testing.T) *File {
+	t.Helper()
+	ivar := func(kv ...any) (out []marshal.Ivar) {
+		for i := 0; i < len(kv); i += 2 {
+			out = append(out, marshal.Ivar{Name: marshal.Symbol(kv[i].(string)), Value: kv[i+1]})
+		}
+		return out
+	}
+	ints := func(v ...int64) *marshal.Array {
+		a := &marshal.Array{}
+		for _, x := range v {
+			a.Items = append(a.Items, x)
+		}
+		return a
+	}
+	// Nomes de variáveis como nos scripts padrão do VX Ace (Game_Actor,
+	// Game_BattlerBase, Game_Party, Game_System).
+	actor := &marshal.Object{Class: "Game_Actor", Ivars: ivar(
+		"@hp", int64(100), "@mp", int64(20), "@tp", int64(0), "@param_plus", ints(0, 0, 0, 0, 0, 0, 0, 0),
+		"@actor_id", int64(1), "@name", &marshal.String{Bytes: []byte("Eric"), Ivars: ivar("E", true)},
+		"@class_id", int64(2), "@level", int64(1),
+		"@exp", &marshal.Hash{Pairs: []marshal.Pair{{Key: int64(2), Value: int64(0)}}})}
+	contents := &marshal.Hash{Pairs: []marshal.Pair{
+		{Key: marshal.Symbol("system"), Value: &marshal.Object{Class: "Game_System", Ivars: ivar("@frames_on_save", int64(60*3661))}},
+		{Key: marshal.Symbol("actors"), Value: &marshal.Object{Class: "Game_Actors", Ivars: ivar("@data", &marshal.Array{Items: []any{nil, actor}})}},
+		{Key: marshal.Symbol("party"), Value: &marshal.Object{Class: "Game_Party", Ivars: ivar("@gold", int64(5), "@steps", int64(8), "@actors", ints(1), "@items", &marshal.Hash{})}},
+	}}
+	raw, err := marshal.WriteAll([]any{&marshal.Hash{}, contents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "Save01.rvdata2")
+	os.WriteFile(path, raw, 0o644)
+	return mustOpen(t, path)
+}
+
+func TestVXAceRealLayout(t *testing.T) {
+	f := aceSave(t)
+	if clock, steps := f.Doc.Progress(); clock != "01:01:01" || steps != 8 {
+		t.Errorf("progresso %s %d", clock, steps)
+	}
+	mustEdit(t, f, func(d Document) error { return d.SetActor("1", "level", 10) })
+	mustEdit(t, f, func(d Document) error { return d.SetActor("1", "atk_plus", 15) })
+	f = saveAndReopen(t, f)
+	a := f.Doc.Actors()[0]
+	exp, _ := a.Stat("exp")
+	atk, _ := a.Stat("atk_plus")
+	if a.Name != "Eric" || !a.InParty || atk != 15 || exp != f.DB.ExpForLevel(2, 10) {
+		t.Errorf("%+v", a)
+	}
+	if f.Edit(func(d Document) error { return d.SetActor("1", "maxhp", 9999) }) == nil {
+		t.Error("o VX Ace não tem @maxhp: gravar não teria efeito, então precisa ser erro")
+	}
+}
+
+func TestWolfHeuristics(t *testing.T) {
+	raw, err := os.ReadFile("../wolf/testdata/v92.sav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := &gamedb.DB{Wolf: gamedb.Wolf{Variable: []wolf.Type{
+		{Name: "所持アイテム", Fields: []string{"所持数", "名前"}, Rows: []string{"", ""}},
+		{Name: "パーティ", Fields: []string{"所持金"}, Rows: []string{""}},
+	}, Fixed: []wolf.Type{{Name: "アイテム", Rows: []string{"Poção", "Espada velha"}}}}}
+	doc, err := Decode("SaveData01.sav", raw, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, ok := doc.Gold(); !ok || g != 3 {
+		t.Errorf("ouro %d %v", g, ok)
+	}
+	want := []Item{{"0", "Poção", 500}, {"1", "Espada velha", -7}}
+	if got := doc.Items(gamedb.Items); !reflect.DeepEqual(got, want) {
+		t.Errorf("itens %+v", got)
+	}
+	if err := doc.SetGold(777); err != nil {
+		t.Fatal(err)
+	}
+	if err := doc.SetItem(gamedb.Items, "1", 9); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := doc.Bytes()
+	doc, err = Decode("SaveData01.sav", out, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := doc.Gold(); g != 777 || doc.Items(gamedb.Items)[1].Quantity != 9 {
+		t.Error("edição não persistiu")
+	}
+
+	// Sem os nomes do jogo não há como saber onde está o ouro.
+	blind, _ := Decode("SaveData01.sav", raw, &gamedb.DB{})
+	if _, ok := blind.Gold(); ok || blind.SetGold(1) == nil {
+		t.Error("sem CDataBase.project o ouro não pode ser localizado")
+	}
+}
+
+func TestErrorsNameTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ruim.rpgsave")
+	os.WriteFile(path, []byte("x"), 0o644)
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "ruim.rpgsave") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestQuickActionsOnlyTouchTheParty(t *testing.T) {
+	f := mustOpen(t, copyFixture(t, "testdata/Save01.lsd"))
+	if err := f.Quick(MaxStats); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Quick(LevelUp); err != nil {
+		t.Fatal(err)
+	}
+	a := f.Doc.Actors()
+	inAtk, _ := a[0].Stat("atk_plus")
+	outAtk, _ := a[1].Stat("atk_plus")
+	level, _ := a[0].Stat("level")
+	hpBonus, _ := a[0].Stat("mhp_plus")
+	if inAtk != 999 || outAtk != 0 || level != 17 || hpBonus != 0 {
+		t.Errorf("%+v", a)
+	}
+	if f.Quick(Heal) == nil {
+		t.Error("sem HP máximo conhecido, curar precisa avisar")
+	}
+}
+
+func TestHealUsesClassCurve(t *testing.T) {
+	src, _ := filepath.Abs(fixtures + "file2.rpgsave")
+	f := mustOpen(t, src)
+	if err := f.Quick(Heal); err != nil {
+		t.Fatal(err)
+	}
+	a := f.Doc.Actors()[0]
+	hp, _ := a.Stat("hp")
+	full, _ := a.Stat("mhp")
+	if hp != full || hp != 261 {
+		t.Errorf("hp %d de %d, esperava 261", hp, full)
+	}
+}

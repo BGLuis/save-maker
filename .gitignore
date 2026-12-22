@@ -21,3 +21,7 @@ __pycache__/
 # Temporários e Logs
 *.log
 /tmp/
+
+# Binários Go
+/bin/
+*.exe

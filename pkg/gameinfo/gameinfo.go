@@ -1,0 +1,121 @@
+// Package gameinfo identifica o motor de um jogo, como ele está empacotado e o
+// que fazer para editá-lo ou traduzi-lo.
+package gameinfo
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/BGLuis/save-maker/pkg/assets"
+	"github.com/BGLuis/save-maker/pkg/library"
+	"github.com/BGLuis/save-maker/pkg/unpack"
+)
+
+// Archive é um pacote encontrado no jogo.
+type Archive struct {
+	Path string `json:"path"`
+	Kind string `json:"kind"`
+}
+
+// Info descreve um jogo.
+type Info struct {
+	Root      string    `json:"root"`
+	Title     string    `json:"title"`
+	Engine    string    `json:"engine"` // vazio se não reconhecido
+	Archives  []Archive `json:"archives"`
+	Encrypted int       `json:"encrypted"` // imagens e áudios cifrados
+	SaveDir   string    `json:"saveDir"`
+	Saves     int       `json:"saves"`
+	Steps     []string  `json:"steps"`
+}
+
+// Marcas de cada motor, da mais específica para a mais genérica: arquivos com
+// caminho exato ou, começando por *, por extensão.
+var engines = []struct {
+	name  string
+	marks []string
+}{
+	{"RPG Maker MZ", []string{"js/rmmz_core.js", "*.rmmzsave"}},
+	{"RPG Maker MV", []string{"js/rpg_core.js", "*.rpgsave"}},
+	{"RPG Maker VX Ace", []string{"*.rgss3a", "*.rvdata2"}},
+	{"RPG Maker VX", []string{"*.rgss2a", "*.rvdata"}},
+	{"RPG Maker XP", []string{"*.rgssad", "*.rxdata"}},
+	{"RPG Maker 2000/2003", []string{"rpg_rt.ldb", "*.lsd"}},
+	{"Wolf RPG Editor", []string{"*.wolf", "data/basicdata/game.dat"}},
+}
+
+const maxScan = 200_000
+
+// Inspect examina a pasta de um jogo ou um arquivo dentro dela.
+func Inspect(path string) (Info, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Info{}, err
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		return Info{}, err
+	}
+	root := abs
+	if !st.IsDir() {
+		root = filepath.Dir(abs)
+	}
+	root = library.GameDir(root)
+	info := Info{Root: root, Title: library.Title(root, "")}
+
+	seen, count := map[string]bool{}, 0
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if count++; count > maxScan {
+			return fs.SkipAll
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = strings.TrimPrefix(strings.ToLower(filepath.ToSlash(rel)), "www/")
+		seen[rel] = true
+		seen["*"+filepath.Ext(rel)] = true
+		if assets.PlainExt(p) != "" {
+			info.Encrypted++
+		}
+		return nil
+	})
+	if err != nil {
+		return info, err
+	}
+	for _, e := range engines {
+		if slices.ContainsFunc(e.marks, func(m string) bool { return seen[m] }) {
+			info.Engine = e.name
+			break
+		}
+	}
+	for _, a := range unpack.Find(root) {
+		info.Archives = append(info.Archives, Archive{a, unpack.Kind(a)})
+	}
+	if slots := library.Slots(root); len(slots) > 0 {
+		info.SaveDir, info.Saves = filepath.Dir(slots[0].Path), len(slots)
+	}
+	info.Steps = steps(info)
+	return info, nil
+}
+
+func steps(info Info) []string {
+	var out []string
+	for _, a := range info.Archives {
+		out = append(out, fmt.Sprintf("Desempacotar: save-maker unpack %q", a.Path))
+	}
+	if info.Encrypted > 0 {
+		out = append(out, fmt.Sprintf("Decifrar imagens e áudios: save-maker decrypt %q", info.Root))
+	}
+	if info.Saves > 0 {
+		out = append(out, fmt.Sprintf("Editar um save de %s", info.SaveDir))
+	}
+	if info.Engine != "" && len(info.Archives) == 0 {
+		out = append(out, fmt.Sprintf("Traduzir com o Slime: slime -i %q", info.Root))
+	}
+	return out
+}

@@ -5,7 +5,7 @@
 set -e
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CLI_WRAPPER="$PROJECT_ROOT/scripts/rpg-save-editor"
+CLI_WRAPPER="${SAVE_MAKER_BIN:-$PROJECT_ROOT/scripts/rpg-save-editor}"
 
 echo "--- Instalando Integração com o Desktop Linux ---"
 echo "Diretório do projeto: $PROJECT_ROOT"

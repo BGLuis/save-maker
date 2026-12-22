@@ -1,0 +1,111 @@
+version: '3'
+
+vars:
+  HOME:
+    sh: echo "$HOME"
+  BINARY_NAME: save-maker
+  BIN_DIR: bin
+  MAIN_PKG: ./cmd/save-maker
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo "0.1.0-dev"
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo "none"
+  DATE:
+    sh: date -u +"%Y-%m-%dT%H:%M:%SZ"
+  LOCAL_BIN: '{{.HOME}}/.local/bin'
+  ALIASES: savemaker save-editor rpg-save-editor rpgse rse sm
+  LDFLAGS: -X main.version={{.VERSION}} -X main.commit={{.COMMIT}} -X main.date={{.DATE}}
+
+tasks:
+  default:
+    desc: Tarefa padrão (compila o binário)
+    cmds:
+      - task: build
+
+  build:
+    desc: Compila o binário para o sistema operacional atual
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BIN_DIR}}/{{.BINARY_NAME}}{{exeExt}} {{.MAIN_PKG}}
+
+  build:linux-arm64:
+    desc: Compila o binário para Linux ARM64
+    env:
+      CGO_ENABLED: "0"
+      GOOS: linux
+      GOARCH: arm64
+    cmds:
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BIN_DIR}}/{{.BINARY_NAME}}-linux-arm64 {{.MAIN_PKG}}
+
+  build:windows:
+    desc: Compila o binário para Windows (.exe)
+    env:
+      CGO_ENABLED: "0"
+      GOOS: windows
+      GOARCH: amd64
+    cmds:
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.BIN_DIR}}/{{.BINARY_NAME}}.exe {{.MAIN_PKG}}
+
+  build:all:
+    desc: Compila binários para Linux (amd64/arm64) e Windows
+    deps:
+      - build
+      - build:linux-arm64
+      - build:windows
+
+  run:
+    desc: "Compila e executa (uso: task run -- <argumentos>)"
+    deps:
+      - build
+    cmds:
+      - ./{{.BIN_DIR}}/{{.BINARY_NAME}}{{exeExt}} {{.CLI_ARGS}}
+
+  test:
+    desc: Executa a suíte de testes Go
+    cmds:
+      - go test -race ./...
+
+  fmt:
+    desc: Formata o código Go
+    cmds:
+      - gofmt -w cmd pkg
+
+  vet:
+    desc: Executa a análise estática do Go
+    cmds:
+      - go vet ./...
+
+  clean:
+    desc: Remove os binários compilados
+    cmds:
+      - rm -rf {{.BIN_DIR}}
+
+  install-cli:
+    desc: Instala o comando save-maker e os atalhos em ~/.local/bin
+    deps:
+      - build
+    cmds:
+      - mkdir -p "{{.LOCAL_BIN}}"
+      # A instalação da versão Python deixa um link para o script do repositório:
+      # sem removê-lo antes, a cópia sobrescreveria o próprio script.
+      - rm -f "{{.LOCAL_BIN}}/{{.BINARY_NAME}}"
+      - install -m 755 "{{.BIN_DIR}}/{{.BINARY_NAME}}" "{{.LOCAL_BIN}}/{{.BINARY_NAME}}"
+      - for alias in {{.ALIASES}}; do ln -sf "{{.BINARY_NAME}}" "{{.LOCAL_BIN}}/$alias"; done
+
+  uninstall-cli:
+    desc: Remove o comando save-maker e os atalhos de ~/.local/bin
+    cmds:
+      - for name in {{.BINARY_NAME}} {{.ALIASES}}; do rm -f "{{.LOCAL_BIN}}/$name"; done
+
+  install-desktop:
+    desc: Instala o atalho de aplicativo e os menus de botão direito (Linux)
+    deps:
+      - install-cli
+    cmds:
+      - SAVE_MAKER_BIN="{{.LOCAL_BIN}}/{{.BINARY_NAME}}" bash scripts/install_linux_integration.sh
+
+  uninstall-desktop:
+    desc: Remove o atalho de aplicativo e os menus de botão direito
+    cmds:
+      - bash scripts/uninstall_linux_integration.sh

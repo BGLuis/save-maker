@@ -1,0 +1,323 @@
+package save
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/BGLuis/save-maker/pkg/fsutil"
+	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/ojson"
+	"github.com/BGLuis/save-maker/pkg/wolf"
+)
+
+// Extensions são as extensões de save reconhecidas.
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".json", ".dat", ".txt"}
+
+const maxUndo = 30
+
+// File é um save aberto, com histórico de edições.
+type File struct {
+	Path string
+	Doc  Document
+	DB   *gamedb.DB
+
+	undo, redo [][]byte
+	saved      []byte
+	dirty      bool
+	backedUp   bool
+}
+
+// Open abre um save e procura o banco de dados do jogo ao lado dele.
+func Open(path string) (*File, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	db := gamedb.Discover(abs)
+	doc, err := Decode(filepath.Base(path), data, db)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	f := &File{Path: abs, Doc: doc, DB: db}
+	if f.saved, err = doc.snapshot(); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// Decode identifica o formato pelo conteúdo e, na falta de assinatura, pela
+// extensão.
+func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
+	if len(data) == 0 {
+		return nil, errors.New("o arquivo está vazio")
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	switch {
+	case bytes.HasPrefix(data, lsdHeader) || ext == ".lsd":
+		return openLSD(data, db)
+	case bytes.HasPrefix(data, []byte{4, 8}) || ext == ".rvdata2" || ext == ".rvdata" || ext == ".rxdata":
+		engine := map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, ".rxdata": engineXP}[ext]
+		if engine == "" {
+			engine = "RPG Maker (Ruby Marshal)"
+		}
+		return openRuby(data, engine, db)
+	case ext == ".rpgsave":
+		return openJSON(data, "RPG Maker MV", db)
+	case ext == ".rmmzsave":
+		return openJSON(data, "RPG Maker MZ", db)
+	}
+	doc, err := openWolf(data, db)
+	if err == nil || !errors.Is(err, wolf.ErrNotSave) {
+		return doc, err
+	}
+	doc, err = openJSON(data, "", db)
+	if err != nil && ext == ".sav" {
+		return nil, wolf.ErrNotSave
+	}
+	return doc, err
+}
+
+// Edit aplica uma alteração que pode ser desfeita. Se fn falhar, o save volta ao
+// estado anterior.
+func (f *File) Edit(fn func(Document) error) error {
+	before, err := f.Doc.snapshot()
+	if err != nil {
+		return err
+	}
+	if err := fn(f.Doc); err != nil {
+		return errors.Join(err, f.Doc.restore(before))
+	}
+	after, err := f.Doc.snapshot()
+	if err != nil {
+		return errors.Join(err, f.Doc.restore(before))
+	}
+	if bytes.Equal(before, after) {
+		return nil
+	}
+	f.undo = append(f.undo, before)
+	if len(f.undo) > maxUndo {
+		f.undo = f.undo[1:]
+	}
+	f.redo = nil
+	f.dirty = !bytes.Equal(after, f.saved)
+	return nil
+}
+
+// Undo desfaz a última edição; devolve false se não houver.
+func (f *File) Undo() (bool, error) { return f.travel(&f.undo, &f.redo) }
+
+// Redo refaz a última edição desfeita; devolve false se não houver.
+func (f *File) Redo() (bool, error) { return f.travel(&f.redo, &f.undo) }
+
+func (f *File) travel(from, to *[][]byte) (bool, error) {
+	if len(*from) == 0 {
+		return false, nil
+	}
+	current, err := f.Doc.snapshot()
+	if err != nil {
+		return false, err
+	}
+	last := len(*from) - 1
+	if err := f.Doc.restore((*from)[last]); err != nil {
+		return false, err
+	}
+	f.dirty = !bytes.Equal((*from)[last], f.saved)
+	*from = (*from)[:last]
+	*to = append(*to, current)
+	return true, nil
+}
+
+// CanUndo informa se há edições a desfazer.
+func (f *File) CanUndo() bool { return len(f.undo) > 0 }
+
+// CanRedo informa se há edições a refazer.
+func (f *File) CanRedo() bool { return len(f.redo) > 0 }
+
+// Dirty informa se há alterações não gravadas.
+func (f *File) Dirty() bool { return f.dirty }
+
+// Save grava em dst, ou no arquivo de origem se dst for vazio. O arquivo
+// existente é copiado para .bak na primeira gravação da sessão, para que o
+// backup continue sendo a versão anterior às edições.
+func (f *File) Save(dst string) error {
+	if dst == "" {
+		dst = f.Path
+	}
+	dst, err := filepath.Abs(dst)
+	if err != nil {
+		return err
+	}
+	data, err := f.Doc.Bytes()
+	if err != nil {
+		return err
+	}
+	if _, err := Decode(filepath.Base(dst), data, f.DB); err != nil {
+		return fmt.Errorf("o save gerado não pôde ser relido e não foi gravado: %w", err)
+	}
+	if dst != f.Path || !f.backedUp {
+		if err := fsutil.Backup(dst); err != nil {
+			return err
+		}
+	}
+	if err := fsutil.WriteAtomic(dst, data); err != nil {
+		return err
+	}
+	f.Path, f.backedUp, f.dirty = dst, true, false
+	f.saved, err = f.Doc.snapshot()
+	return err
+}
+
+// Inventory lista os itens do save. Com all, inclui com quantidade zero os itens
+// do banco do jogo que o save não tem.
+func (f *File) Inventory(kind gamedb.Kind, all bool) []Item {
+	items := f.Doc.Items(kind)
+	if !all {
+		return items
+	}
+	have := map[string]bool{}
+	for _, it := range items {
+		have[it.ID] = true
+	}
+	for _, e := range f.DB.Catalog(kind) {
+		if id := strconv.Itoa(e.ID); !have[id] {
+			items = append(items, Item{ID: id, Name: e.Name})
+		}
+	}
+	return sortItems(items)
+}
+
+// UnlockAll dá quantity de cada item conhecido da categoria e devolve quantos
+// mudaram.
+func (f *File) UnlockAll(kind gamedb.Kind, quantity int) (int, error) {
+	items := f.Inventory(kind, true)
+	if len(items) == 0 {
+		return 0, errors.New("nenhum item conhecido: o save está vazio nesta categoria e o banco de dados do jogo não foi encontrado")
+	}
+	err := f.Edit(func(d Document) error {
+		for _, it := range items {
+			if err := d.SetItem(kind, it.ID, quantity); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return len(items), nil
+}
+
+func jsonOf(d Document) *jsonDoc {
+	switch t := d.(type) {
+	case *mvDoc:
+		return t.jsonDoc
+	case *genericDoc:
+		return t.jsonDoc
+	}
+	return nil
+}
+
+// Export devolve o save em JSON legível. Só o de MV, MZ e JSON genérico pode ser
+// importado de volta; os outros formatos geram um resumo para consulta.
+func (f *File) Export() []byte {
+	out := ojson.NewObject()
+	if d := jsonOf(f.Doc); d != nil {
+		out.Set("format", "json")
+		out.Set("engine", d.engine)
+		out.Set("compression", d.box.String())
+		out.Set("data", d.root)
+		return ojson.MarshalIndent(out)
+	}
+	out.Set("format", "summary")
+	out.Set("engine", f.Doc.Engine())
+	if gold, ok := f.Doc.Gold(); ok {
+		out.Set("gold", gold)
+	}
+	list := func(key string, n int, fill func(i int, o *ojson.Object)) {
+		a := &ojson.Array{}
+		for i := range n {
+			o := ojson.NewObject()
+			fill(i, o)
+			a.Items = append(a.Items, o)
+		}
+		out.Set(key, a)
+	}
+	actors := f.Doc.Actors()
+	list("actors", len(actors), func(i int, o *ojson.Object) {
+		o.Set("id", actors[i].ID)
+		o.Set("name", actors[i].Name)
+		for _, s := range actors[i].Stats {
+			o.Set(s.Key, s.Value)
+		}
+	})
+	for _, kind := range gamedb.Kinds {
+		items := f.Doc.Items(kind)
+		list(string(kind), len(items), func(i int, o *ojson.Object) {
+			o.Set("id", items[i].ID)
+			o.Set("name", items[i].Name)
+			o.Set("quantity", items[i].Quantity)
+		})
+	}
+	switches := f.Doc.Switches()
+	list("switches", len(switches), func(i int, o *ojson.Object) {
+		o.Set("id", switches[i].ID)
+		o.Set("name", switches[i].Name)
+		o.Set("value", switches[i].Value)
+	})
+	variables := f.Doc.Variables()
+	list("variables", len(variables), func(i int, o *ojson.Object) {
+		o.Set("id", variables[i].ID)
+		o.Set("name", variables[i].Name)
+		o.Set("value", variables[i].Value)
+	})
+	return ojson.MarshalIndent(out)
+}
+
+// Import converte um JSON exportado (por esta versão ou pela versão Python) nos
+// bytes do save. compression, se não vazio, troca a do arquivo.
+func Import(data []byte, compression string) ([]byte, error) {
+	v, err := ojson.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	root, ok := v.(*ojson.Object)
+	if !ok {
+		return nil, errors.New("o JSON não tem um objeto na raiz")
+	}
+	box := container{outer: "none"}
+	payload := v
+	format, _ := field(root, "format").(string)
+	if format != "" && format != "json" {
+		return nil, fmt.Errorf("este JSON (%q) é só para consulta e não pode virar um save", format)
+	}
+	stored, hasBox := field(root, "compression").(string)
+	if !hasBox && compression == "" {
+		return nil, errors.New("o JSON não informa a compressão de origem; indique uma com --compression")
+	}
+	if hasBox {
+		if inner, ok := root.Get("data"); ok {
+			payload = inner
+			if box, err = parseContainer(stored); err != nil {
+				return nil, err
+			}
+			if enc, _ := field(root, "encoding").(string); enc == "lzstring" {
+				box.inner = "lzstring"
+			}
+		}
+	}
+	if compression != "" {
+		if box, err = parseContainer(compression); err != nil {
+			return nil, err
+		}
+	}
+	return box.encode(payload), nil
+}

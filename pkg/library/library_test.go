@@ -1,0 +1,100 @@
+package library
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func touch(t *testing.T, path, body string) string {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestTitlePrefersCleanMetadata(t *testing.T) {
+	root := t.TempDir()
+	mv := filepath.Join(root, "Aventura")
+	touch(t, filepath.Join(mv, "package.json"), `{"name":"","window":{"title":"Lecia [TL: Fulano]"}}`)
+	ini := filepath.Join(root, "Pasta Boa")
+	touch(t, filepath.Join(ini, "Game.ini"), "[Game]\r\nTitle=Meu Jogo\r\n")
+	for _, c := range []struct{ dir, db, want string }{
+		{mv, "Do Banco", "Do Banco"},
+		{mv, "v1.01 | TL: DazedAnon[Pular balão: Z | Pular texto: CTRL]", "Lecia"},
+		{mv, "SaveData02", "Lecia"},
+		{ini, "", "Meu Jogo"},
+		{filepath.Join(root, "Só Pasta"), "", "Só Pasta"},
+	} {
+		if got := Title(c.dir, c.db); got != c.want {
+			t.Errorf("Title(%q, %q) = %q, esperava %q", filepath.Base(c.dir), c.db, got, c.want)
+		}
+	}
+}
+
+func TestOpenedRenameAndReload(t *testing.T) {
+	root := t.TempDir()
+	cfg := filepath.Join(root, "cfg", "library.json")
+	save1 := filepath.Join(root, "Jogo A", "www", "save", "file1.rpgsave")
+	save2 := filepath.Join(root, "Jogo A", "www", "save", "file2.rpgsave")
+	l, err := Load(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{save1, save2, save1} {
+		if err := l.Opened(p, "RPG Maker MV", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	game := filepath.Join(root, "Jogo A")
+	if len(l.Recent) != 2 || l.Recent[0].Path != save1 || len(l.Games) != 1 || l.Games[game].Title != "Jogo A" {
+		t.Fatalf("%+v", l)
+	}
+	if err := l.Rename(game, "Meu nome"); err != nil {
+		t.Fatal(err)
+	}
+	if l, err = Load(cfg); err != nil {
+		t.Fatal(err)
+	}
+	l.Opened(save1, "RPG Maker MV", "Título do banco", "")
+	if l.Games[game].Title != "Meu nome" || l.Recent[0].Title != "Meu nome" {
+		t.Errorf("abrir o save desfez o nome dado pelo usuário: %+v", l.Games[game])
+	}
+}
+
+// library.json gravado pela versão Python.
+func TestReadsPythonLibrary(t *testing.T) {
+	cfg := touch(t, filepath.Join(t.TempDir(), "library.json"), `{"recent_files":[{"path":"/j/save/file1.rpgsave","filename":"file1.rpgsave","engine":"RPG Maker MV","title":"J","last_opened":1757.25}],
+	"games":{"/j":{"path":"/j","title":"J","save_dir":"/j/save","data_dir":"","engine":"RPG Maker MV","last_opened":1757.25,"custom_title":true}}}`)
+	l, err := Load(cfg)
+	if err != nil || len(l.Recent) != 1 || !l.Games["/j"].CustomTitle {
+		t.Errorf("%+v %v", l, err)
+	}
+}
+
+func TestCorruptLibraryIsNotOverwritten(t *testing.T) {
+	cfg := touch(t, filepath.Join(t.TempDir(), "library.json"), `{"recent`)
+	if _, err := Load(cfg); err == nil {
+		t.Error("esperava erro em vez de uma biblioteca vazia")
+	}
+}
+
+func TestSlotsIgnoreGlobalAndOrderByNumber(t *testing.T) {
+	root := t.TempDir()
+	for _, n := range []string{"file10.rpgsave", "file2.rpgsave", "file2.rpgsave.bak", "global.rpgsave", "config.rpgsave"} {
+		touch(t, filepath.Join(root, "A", "www", "save", n), "x")
+	}
+	touch(t, filepath.Join(root, "B", "Save01.rvdata2"), "x")
+	touch(t, filepath.Join(root, "B", "Data", "Actors.rvdata2"), "x")
+	got := Slots(filepath.Join(root, "A"))
+	if len(got) != 2 || got[0].Number != 2 || !got[0].Backup || got[1].Number != 10 || got[1].Backup {
+		t.Errorf("%+v", got)
+	}
+	l, _ := Load(filepath.Join(root, "library.json"))
+	l.Opened(got[0].Path, "RPG Maker MV", "", "")
+	if n := l.Neighbors(); len(n) != 1 || n[0].Title != "B" {
+		t.Errorf("vizinhos: %+v", n)
+	}
+}
