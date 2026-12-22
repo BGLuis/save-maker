@@ -10,12 +10,12 @@
 <br/>
 
 <!-- Badges das Tecnologias Utilizadas -->
-![Python](https://shieldcn.dev/badge/Python-3.10+-3776AB.svg?logo=python&variant=branded&size=sm)
+![Go](https://shieldcn.dev/badge/Go-1.27+-00ADD8.svg?logo=go&variant=branded&size=sm)
 ![Linux](https://shieldcn.dev/badge/Linux-FCC624.svg?logo=linux&variant=branded&size=sm)
 ![Windows](https://shieldcn.dev/badge/Windows-10%2F11-0078D4.svg?logo=windows&variant=branded&size=sm)
 
   <h3>Save Maker</h3>
-  Editor e conversor universal de saves para jogos de RPG Maker e correlatos com GUI e TUI interativa.
+  Ferramentas para RPG Maker: edite saves, desempacote jogos e decifre imagens e áudios.
 
   <br/>
 
@@ -25,159 +25,86 @@
 </div>
 
 # 📖 Sobre
-O **Save Maker** é um editor e conversor universal, moderno e de alto desempenho para arquivos de save de jogos desenvolvidos em **RPG Maker** e motores correlatos. Ele foi projetado para permitir a visualização, modificação e recuperação de saves tanto através de uma **Interface Gráfica Moderna (GUI)** construída com CustomTkinter quanto por uma **Interface Interativa no Terminal (TUI)** desenvolvida com Rich, além de utilitários de linha de comando para exportação e importação direta.
+O **Save Maker** é um conjunto de ferramentas para jogos de **RPG Maker** e **Wolf RPG**, em um único binário sem dependências: edita saves, extrai os pacotes em que os jogos são distribuídos e decifra imagens e áudios. Funciona em janela, no terminal e por linha de comando.
 
-### 🎮 Motores e Formatos Suportados
+Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis/slime-rpg).
 
-| Motor / Formato | Extensões | Nível de Suporte | Status de Verificação |
-|---|---|---|---|
-| **RPG Maker MV** | `.rpgsave` | Suporte Completo | ✅ Verificado com saves reais e fixtures de banco de dados (`Classes.json` curvas de atributos, wrappers `@a` de arrays do `JsonEx`, compressões LZString/None/Zlib/Gzip). |
-| **RPG Maker MZ** | `.rmmzsave` | Suportado | ✅ Verificado para compressões `zlib`, `zlib-utf8` (`pako`) e `LZString`. |
-| **RPG Maker VX Ace / VX / XP** | `.rvdata2`, `.rvdata`, `.rxdata` | Suportado | ✅ Preservação da stream multi-objeto Ruby Marshal 4.8 via `marshal_io.py`. |
-| **RPG Maker 2000 / 2003** | `.lsd` | Básico / Experimental | ⚠️ Suporte a chunk `0x6D` (`SaveInventory` ouro e itens) em formato binário `LcfSaveData`. |
-| **Generic JSON / Web Saves** | `.json`, `.sav`, `.dat`, `.txt` | Suportado | ✅ Parsing e manipulação de saves estruturados em JSON ou texto codificado. |
-| **Wolf RPG Editor / ウディタ** | `.sav` | Experimental | ⚠️ Suporte experimental para decodificação e edição básica. Nomes de itens, armas e armaduras vêm de `Data/BasicData/DataBase.dat`; se o pareamento automático errar, crie `wolf_name_map.json` (ex.: `{"7": 2, "8": 3, "9": 4}`, tipo do save → tipo do DataBase) na pasta do save. |
+### 🧰 Ferramentas
 
-### Recursos Principais
-- **Interface Gráfica Moderna (GUI):**
-  - Desenvolvida com **CustomTkinter** com suporte completo a temas Dark e Light.
-  - Drag & Drop nativo de arquivos de save.
-  - Abas especializadas para **Visão Geral**, **Inventário**, **Grupo / Heróis**, **Switches & Variáveis**, **Cheats Rápidos** e **Árvore JSON Raw**.
-  - Arquitetura de performance responsiva: `ttk.Treeview` com renderização lazy de abas (renderiza apenas ao alternar), paginação na árvore JSON (200 itens por lote sob demanda) e operações de I/O em thread de segundo plano (background thread) para interface suave e não-bloqueante.
-- **Autodescoberta Inteligente de Banco de Dados:**
-  - Identifica automaticamente pastas de dados do jogo (`data/`, `Data/`, `www/data/`) e correlaciona IDs numéricos com os nomes reais de itens, armas, armaduras, heróis, switches e variáveis.
-- **CLI / TUI Interativa:**
-  - Menus visuais e coloridos diretamente no terminal via Rich, com fallback automático para conexões SSH e ambientes headless.
-- **Linha de Comando:**
-  - Conversão direta ou em lote entre arquivos de save de RPG Maker e JSON legível (`export` e `import`).
-- **Integração Nativa com o Desktop Linux:**
-  - Menus de contexto no botão direito para gerenciadores de arquivos (Nautilus, Nemo, Dolphin) e atalhos de terminal globais (`save-maker`, `savemaker`, `rse`, etc.).
+| Ferramenta | O que faz |
+|---|---|
+| **Editor de saves** | Ouro, itens, personagens, switches e variáveis, com os nomes do banco de dados do jogo; desfazer e refazer; `.bak` automático antes de gravar. |
+| **`info`** | Identifica o motor, o empacotamento e a criptografia, e sugere o próximo passo. |
+| **`unpack`** | Extrai `.rgssad` (XP), `.rgss2a` (VX), `.rgss3a` (VX Ace), `.wolf` (Wolf RPG) e jogos em um único `.exe` do **Enigma Virtual Box**, restaurando também o executável original. |
+| **`decrypt` / `encrypt`** | Decifra e cifra imagens e áudios do MV (`.rpgmvp`, `.rpgmvm`, `.rpgmvo`) e do MZ (`.png_`, `.m4a_`, `.ogg_`). A chave vem do `System.json` ou é deduzida de uma imagem. |
+| **`export` / `import`** | Converte saves em JSON legível e, no MV/MZ, de volta. |
+
+### 🎮 Saves suportados
+
+| Motor | Extensões | Situação |
+|---|---|---|
+| **RPG Maker MV** | `.rpgsave` | ✅ Testado com save real. |
+| **RPG Maker MZ** | `.rmmzsave` | ✅ Testado com dados reais recomprimidos no formato do MZ. |
+| **RPG Maker VX Ace / VX / XP** | `.rvdata2`, `.rvdata`, `.rxdata` | ⚠️ Testado com saves sintéticos. |
+| **RPG Maker 2000 / 2003** | `.lsd` | ⚠️ Testado com um save gerado pelo [liblcf](https://github.com/EasyRPG/liblcf). |
+| **JSON genérico** | `.json`, `.sav`, `.dat`, `.txt` | ✅ JSON puro, gzip, zlib, LZString ou base64. |
+| **Wolf RPG Editor** | `.sav` | ⚠️ Experimental. Os campos são localizados pelos nomes que o autor do jogo deu às tabelas. Se o pareamento de nomes errar, crie `wolf_name_map.json` na pasta do save (ex.: `{"7": 2, "8": 3, "9": 4}`, tipo do save → tipo do DataBase). |
 
 # 📋 Motivo
-Apenas uma ferramenta para editar saves quando jogos bugam.
+Apenas uma ferramenta para editar saves quando jogos bugam, que cresceu para as outras tarefas de quem mexe com RPG Maker.
 
 # 💻 Como iniciar
 
 ### Requisitos
-- [Python 3.10+](https://www.python.org/downloads/)
-- [Git](https://git-scm.com/)
-- [Tkinter / python3-tk](https://docs.python.org/3/library/tkinter.html) *(necessário para execução da GUI no Linux: `sudo apt install python3-tk` ou equivalente da sua distribuição)*
-- [GNU Make](https://www.gnu.org/software/make/) *(opcional, para execução simplificada dos comandos via Makefile)*
+- [Go 1.27+](https://go.dev/dl/)
+- [Task](https://taskfile.dev/) *(opcional)*
+- Para a janela no Linux, GTK 3 e WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` no Debian e Ubuntu). No Windows, o WebView2, que já vem no Windows 11.
 
 ### Instalação
+```sh
+git clone https://github.com/bgluis/save-maker.git
+cd save-maker
+go build -o bin/save-maker ./cmd/save-maker
 
-1. Clone o repositório do projeto:
-  ```sh
-  git clone https://github.com/bgluis/save-maker.git
-  ```
+# Ou, com o Task:
+task build            # compila em bin/
+task install-cli      # instala em ~/.local/bin com os atalhos (rse, sm…)
+task install-desktop  # também cria o menu de botão direito (Linux)
+```
 
-2. Navegue até o diretório do projeto:
-  ```sh
-  cd save-maker
-  ```
+### Como usar
+```sh
+save-maker                          # terminal (ou janela, fora de um terminal)
+save-maker --gui save/file1.rpgsave # abre um save na janela
+save-maker --tui "/jogos/Meu Jogo"  # mostra as ferramentas para um jogo
 
-3. Configure o ambiente virtual e instale as dependências através de um dos métodos abaixo:
+save-maker info "/jogos/Meu Jogo"
+save-maker unpack "/jogos/Meu Jogo/Game.rgss3a" -o extraido
+save-maker unpack "/jogos/Meu Jogo/Game.exe"     # Enigma Virtual Box, em Game_extraido
+save-maker decrypt "/jogos/Meu Jogo"             # grava em "Meu Jogo_decifrado"
+save-maker decrypt "/jogos/Meu Jogo" --in-place  # grava no jogo e ajusta System.json
+save-maker export save/file1.rpgsave save1.json
+save-maker import save1.json save/file1_editado.rpgsave
+```
 
-  **Método 1: Automático via Makefile (Recomendado)**
-  ```sh
-  make venv
-  ```
+Nenhum comando apaga os arquivos originais do jogo.
 
-  **Método 2: Manual via Python venv**
-  ```sh
-  python3 -m venv .venv
-  source .venv/bin/activate
-  pip install -r requirements.txt
-  ```
+### Testes
+```sh
+go test ./...
+```
 
-### Como Usar
+# 🐍 Versão em Python
+A versão original, só com o editor de saves, continua no repositório (`main.py` e `scripts/`). Requer Python 3.10+ e Tkinter:
+```sh
+make venv
+make gui   # janela
+make run   # terminal
+make test
+```
 
-- **Interface Gráfica Moderna (GUI):**
-  ```sh
-  # Iniciar a GUI padrão
-  make gui
-  # Ou diretamente via Python:
-  ./.venv/bin/python main.py
-
-  # Abrir diretamente um arquivo de save na GUI:
-  ./.venv/bin/python main.py /caminho/para/o/save/file1.rpgsave
-  ```
-
-- **Interface Interativa no Terminal (CLI / TUI):**
-  ```sh
-  # Iniciar no modo interativo
-  make run
-  # Ou diretamente via Python:
-  ./.venv/bin/python main.py --interactive
-  ```
-
-- **Exportação e Importação Direta (Linha de Comando):**
-  ```sh
-  # Exportar save suportado para JSON legível
-  ./.venv/bin/python main.py export save/file1.rpgsave save1.json
-
-  # Importar JSON de volta para o formato de save do jogo
-  ./.venv/bin/python main.py import save1.json save/file1_editado.rpgsave
-  ```
-
-- **Integração Global no Desktop Linux (Atalhos & Botão Direito):**
-  ```sh
-  # Instala atalhos de terminal e ações de contexto no Nautilus, Nemo e Dolphin
-  make install
-  ```
-
-- **Executar Testes Automatizados:**
-  ```sh
-  make test
-  # Ou diretamente via pytest:
-  ./.venv/bin/python -m pytest -v
-  ```
-
-# 💻 Como iniciar no Windows
-
-### Requisitos
-- [Python 3.10+](https://www.python.org/downloads/) — marque **"Add Python to PATH"** durante a instalação
-- [Git](https://git-scm.com/)
-
-### Instalação
-
-1. Clone o repositório:
-  ```powershell
-  git clone https://github.com/bgluis/save-maker.git
-  cd save-maker
-  ```
-
-2. Crie o ambiente virtual e instale as dependências:
-  ```powershell
-  python -m venv .venv
-  .\.venv\Scripts\activate
-  pip install -r requirements.txt
-  ```
-
-3. *(Opcional)* Instalação global com atalhos no terminal:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts\install_windows.ps1
-  ```
-
-### Como Usar no Windows
-
-- **Interface Gráfica Moderna (GUI):**
-  ```powershell
-  .\.venv\Scripts\python.exe main.py
-  ```
-
-- **Interface Interativa no Terminal (CLI / TUI):**
-  ```powershell
-  .\.venv\Scripts\python.exe main.py --interactive
-  ```
-
-- **Exportação e Importação Direta:**
-  ```powershell
-  .\.venv\Scripts\python.exe main.py export save\file1.rpgsave save1.json
-  .\.venv\Scripts\python.exe main.py import save1.json save\file1_editado.rpgsave
-  ```
-
-> **Nota sobre terminal:** Para melhor experiência com a CLI/TUI (cores e Unicode), use o **Windows Terminal** ou **PowerShell 7+**. No CMD legado, execute `chcp 65001` antes de iniciar.
+# 🙏 Créditos
+O desempacotador do Enigma Virtual Box (`pkg/enigma`) é um porte em Go do [evbunpack](https://github.com/mos9527/evbunpack), sob a licença [Apache 2.0](pkg/enigma/LICENSE).
 
 # 🤝 Contribuidores
  <a href="https://github.com/bgluis/save-maker/graphs/contributors">
