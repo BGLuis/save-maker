@@ -73,6 +73,7 @@ type container struct {
 	outer  string // none ou a primeira camada
 	inner  []string
 	indent bool
+	pack   *pack // ZIP ou TAR que guarda o arquivo com essas camadas
 }
 
 func (c container) String() string {
@@ -81,12 +82,23 @@ func (c container) String() string {
 
 func (c container) bare() bool { return c.outer == "none" && len(c.inner) == 0 }
 
-// describe acrescenta as camadas ao nome de um formato que não é JSON.
+// describe acrescenta o pacote e as camadas ao nome de um formato.
 func (c container) describe(format string) string {
-	if c.bare() {
-		return format
+	if !c.bare() {
+		format = c.String() + " + " + format
 	}
-	return c.String() + " + " + format
+	if c.pack != nil {
+		format = c.pack.String() + " + " + format
+	}
+	return format
+}
+
+// describeJSON omite o nome do formato fora de um pacote: as camadas bastam.
+func (c container) describeJSON() string {
+	if c.pack != nil {
+		return c.describe("JSON")
+	}
+	return c.String()
 }
 
 func (c container) add(l *layer) container {
@@ -261,6 +273,9 @@ func (c container) wrap(data []byte) []byte {
 	}
 	if c.outer != "none" {
 		data = layerNamed(c.outer).wrap(data)
+	}
+	if c.pack != nil {
+		return c.pack.replace(data)
 	}
 	return data
 }

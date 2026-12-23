@@ -22,7 +22,7 @@ type jsonDoc struct {
 }
 
 func (d *jsonDoc) Engine() string            { return d.engine }
-func (d *jsonDoc) Container() string         { return d.box.String() }
+func (d *jsonDoc) Container() string         { return d.box.describeJSON() }
 func (d *jsonDoc) Bytes() ([]byte, error)    { return d.box.encode(d.file), nil }
 func (d *jsonDoc) snapshot() ([]byte, error) { return ojson.Marshal(d.file), nil }
 
@@ -50,14 +50,6 @@ func (d *jsonDoc) bind(v any) error {
 	}
 	d.root = root
 	return nil
-}
-
-func openJSON(data []byte, engine string, db *gamedb.DB) (Document, error) {
-	v, box, err := decodeJSON(data)
-	if err != nil {
-		return nil, err
-	}
-	return bindJSON(v, box, engine, db)
 }
 
 func bindJSON(v any, box container, engine string, db *gamedb.DB) (Document, error) {

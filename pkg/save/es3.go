@@ -61,7 +61,7 @@ func openES3(data []byte, box container, ext string) (Document, error) {
 }
 
 func (d *es3Doc) Engine() string            { return engineES3 }
-func (d *es3Doc) Container() string         { return d.box.String() }
+func (d *es3Doc) Container() string         { return d.box.describeJSON() }
 func (d *es3Doc) Bytes() ([]byte, error)    { return d.box.wrap(d.raw), nil }
 func (d *es3Doc) snapshot() ([]byte, error) { return d.raw, nil }
 
