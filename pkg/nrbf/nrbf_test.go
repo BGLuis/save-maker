@@ -203,8 +203,34 @@ func TestAbandonedDictionariesCopyNothing(t *testing.T) {
 
 func TestTooManyValuesAreRefused(t *testing.T) {
 	refs := bytes.Repeat(ref(1), maxValues+1)
-	if _, err := Parse(stream(byte(recArrayOfObject), int32(1), int32(maxValues+1), refs)); err != errTooMany {
-		t.Error(err)
+	loose := make([]byte, 0, 6*(maxValues+1))
+	for id := range int32(maxValues + 1) {
+		loose = append(loose, pack(byte(recString), id+1, "")...)
+	}
+	const fields = maxValues + 1
+	for name, data := range map[string][]byte{
+		"posições de um vetor": stream(byte(recArrayOfObject), int32(1), int32(maxValues+1), refs),
+		"registros soltos":     stream(loose),
+		"campos de uma classe": stream(byte(recSystemClass), int32(1), "A", int32(fields), make([]byte, 2*fields)),
+	} {
+		if _, err := Parse(data); err != errTooMany {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Um enum é compartilhado por referência, então o texto dele poderia se repetir
+// em cada chave de um dicionário.
+func TestLongDecimalIsRefused(t *testing.T) {
+	decimal := func(text string) []byte {
+		return stream(byte(recSystemClass), int32(1), "A", int32(1), "d", byte(binPrimitive), byte(primDecimal), text)
+	}
+	if _, err := Parse(decimal(strings.Repeat("1", 1<<20))); err == nil {
+		t.Error("aceitou um decimal de 1 MiB")
+	}
+	const smallest = "-0.0000000000000000000000000001"
+	if n := children(t, decimal(smallest)); n[0].Value != smallest {
+		t.Errorf("%+v", n[0])
 	}
 }
 

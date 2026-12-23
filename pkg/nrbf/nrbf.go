@@ -154,8 +154,16 @@ type reader struct {
 	pos   int
 	msg   *message
 	nulls int
-	seen  int // valores lidos
+	seen  int // valores, objetos e campos de classes lidos
 	depth int
+}
+
+// charge conta n valores antes que eles ocupem memória.
+func (r *reader) charge(n int) error {
+	if r.seen += n; r.seen > maxValues {
+		return errTooMany
+	}
+	return nil
 }
 
 func (r *reader) take(n int) ([]byte, error) {
@@ -257,6 +265,9 @@ func (r *reader) message() (*message, error) {
 
 // newObject lê o id e registra o objeto.
 func (r *reader) newObject(kind objectKind, off int) (*object, error) {
+	if err := r.charge(1); err != nil {
+		return nil, err
+	}
 	id, err := r.int32()
 	if err != nil {
 		return nil, err
@@ -388,6 +399,9 @@ func (r *reader) classInfo() (*class, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := r.charge(n); err != nil {
+		return nil, err
+	}
 	fields := make([]string, n)
 	for i := range fields {
 		if fields[i], err = r.text(); err != nil {
@@ -431,8 +445,8 @@ func (r *reader) member(bin byte) (member, error) {
 // fill lê os n valores de o.
 func (r *reader) fill(o *object, n int, typeOf func(i int) member) error {
 	for len(o.items) < n {
-		if r.seen++; r.seen > maxValues {
-			return errTooMany
+		if err := r.charge(1); err != nil {
+			return err
 		}
 		if m := typeOf(len(o.items)); m.bin == binPrimitive {
 			v, err := r.primitive(m.prim)

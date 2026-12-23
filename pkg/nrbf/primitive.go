@@ -58,12 +58,18 @@ func (r *reader) primitiveType() (primitive, error) {
 	return primitive(b), err
 }
 
+// maxDecimalText é o maior decimal do .NET: sinal, zero, ponto e 28 casas.
+const maxDecimalText = 31
+
 func (r *reader) primitive(p primitive) (value, error) {
 	v := value{off: r.pos, kind: isPrimitive, prim: p}
 	var err error
 	switch p {
 	case primDecimal:
-		_, err = r.text()
+		var text string
+		if text, err = r.text(); err == nil && len(text) > maxDecimalText {
+			err = errors.New("NRBF: número decimal longo demais")
+		}
 	case primChar:
 		c, size := utf8.DecodeRune(r.data[r.pos:])
 		if c == utf8.RuneError && size <= 1 || c > 0xFFFF {
