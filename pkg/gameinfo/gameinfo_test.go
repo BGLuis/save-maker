@@ -34,6 +34,27 @@ func TestInspectEngines(t *testing.T) {
 	}
 }
 
+func TestInspectGodot(t *testing.T) {
+	for _, c := range []struct{ name, content, engine string }{
+		{"Jogo.pck", "GDPC\x02\x00\x00\x00", "Godot"},
+		{"project.godot", "config_version=5\n", "Godot"},
+		{"audio/sons.pck", "AKPK\x00\x00\x00\x00", ""}, // pacote de sons do Wwise
+		{"vazio.pck", "", ""},
+	} {
+		root := t.TempDir()
+		p := filepath.Join(root, c.name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c.content), 0o644)
+		info, err := Inspect(root)
+		if err != nil || info.Engine != c.engine {
+			t.Errorf("%s: %q, esperava %q (%v)", c.name, info.Engine, c.engine, err)
+		}
+		if len(info.Steps) != 0 {
+			t.Errorf("%s: o Slime não traduz jogos do Godot: %v", c.name, info.Steps)
+		}
+	}
+}
+
 func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"www/js/rpg_core.js", "www/save/file1.rpgsave", "www/img/a.rpgmvp"} {

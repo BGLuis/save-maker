@@ -15,9 +15,9 @@ import (
 // Gerado por testdata/nrbf/Program.cs com o .NET 8.
 const nrbfSample = "testdata/nrbf/save.bin"
 
-func setNode(t *testing.T, f *File, value string, path ...string) {
+func mustSetNode(t *testing.T, f *File, value string, path ...string) {
 	t.Helper()
-	if err := f.Edit(func(d Document) error { return d.(Tree).SetNode(path, value) }); err != nil {
+	if err := setNode(f, value, path...); err != nil {
 		t.Fatalf("%v: %v", path, err)
 	}
 }
@@ -92,7 +92,7 @@ func TestNRBFEditsPersist(t *testing.T) {
 		"PlayTime": "-00:00:01.5000000", "Difficulty": "0", "Player/Weapon/Count": "7", "Mixed/0": "8", "Flags/boss": "1",
 	}
 	for p, v := range edits {
-		setNode(t, f, v, strings.Split(p, "/")...)
+		mustSetNode(t, f, v, strings.Split(p, "/")...)
 	}
 	f = saveAndReopen(t, f)
 	for p, v := range edits {
@@ -188,7 +188,7 @@ func TestNRBFInsideCompression(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := mustOpen(t, path)
-	setNode(t, f, "7", "Gold")
+	mustSetNode(t, f, "7", "Gold")
 	f = saveAndReopen(t, f)
 	if n := nodeAt(t, f, "Gold"); n.Value != "7" || f.Doc.Container() != "gzip + NRBF" {
 		t.Errorf("reaberto com %q em %q", n.Value, f.Doc.Container())

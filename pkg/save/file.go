@@ -11,13 +11,14 @@ import (
 
 	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/godot"
 	"github.com/BGLuis/save-maker/pkg/nrbf"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 )
 
 // Extensions são as extensões de save reconhecidas.
-var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin"}
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg"}
 
 const maxUndo = 30
 
@@ -98,10 +99,18 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 				return true
 			}
 		}
-		v, jsonBox, ok := parseJSON(data, box)
-		if ok {
+		if v, jsonBox, ok := parseJSON(data, box); ok {
 			doc, docErr = bindJSON(v, jsonBox, jsonEngine, db)
-		} else if in == nil && jsonEngine == "" {
+			return true
+		}
+		if jsonEngine != "" {
+			return false
+		}
+		if doc, docErr = openGodot(data, box); !errors.Is(docErr, godot.ErrNotGodot) {
+			return true
+		}
+		ok := false
+		if in == nil {
 			doc, ok, docErr = openArchive(data, box, budget, db)
 		}
 		return ok
