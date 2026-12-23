@@ -1,8 +1,6 @@
 package native
 
 import (
-	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -141,14 +139,9 @@ func (a *app) run(step string, inPlace bool) {
 			if !inPlace {
 				opt.Out = root + "_decifrado"
 			}
-			// DecryptAll gravaria por cima do que já foi decifrado e talvez editado.
-			if entries, _ := os.ReadDir(opt.Out); len(entries) > 0 {
-				err = fmt.Errorf("a pasta de destino %s já existe e não está vazia", opt.Out)
-			} else {
-				var res assets.Result
-				res, err = assets.DecryptAll(root, opt)
-				files, out = res.Files, res.Out
-			}
+			var res assets.Result
+			res, err = assets.DecryptAll(root, opt)
+			files, out = res.Files, res.Out
 		} else {
 			var res []unpack.Result
 			if res, err = unpack.Unpack(step, "", progress); err == nil {

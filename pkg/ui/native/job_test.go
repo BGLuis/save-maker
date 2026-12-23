@@ -191,7 +191,7 @@ func TestDecryptKeepsEditedFiles(t *testing.T) {
 	h := gameScreen(t, root)
 	h.click("Decifrar para outra pasta")
 	h.finish()
-	h.has("Não deu para mastigar", "não está vazia")
+	h.has("Não deu para mastigar", "talvez editado")
 	if string(read(t, edited)) != "editada" {
 		t.Error("a imagem editada foi sobrescrita")
 	}

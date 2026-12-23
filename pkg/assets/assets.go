@@ -180,7 +180,8 @@ type Result struct {
 	System string // System.json ajustado, se houve
 }
 
-// DecryptAll decifra um arquivo ou todos os de uma pasta.
+// DecryptAll decifra um arquivo ou todos os de uma pasta. Para no primeiro destino
+// que já existe com outro conteúdo, porque ele pode ter sido editado.
 func DecryptAll(root string, opt Options) (Result, error) {
 	return convert(root, opt, false, func(path string) string {
 		if ext := PlainExt(path); ext != "" {
@@ -189,10 +190,16 @@ func DecryptAll(root string, opt Options) (Result, error) {
 		return ""
 	}, func(dst string, data, key []byte) ([]byte, error) {
 		out, err := Decrypt(data, key)
-		if err == nil && !valid(filepath.Ext(dst), out) {
-			err = errors.New("o conteúdo decifrado não é válido: a chave está errada ou o jogo usa outra criptografia")
+		if err != nil {
+			return nil, err
 		}
-		return out, err
+		if !valid(filepath.Ext(dst), out) {
+			return nil, errors.New("o conteúdo decifrado não é válido: a chave está errada ou o jogo usa outra criptografia")
+		}
+		if old, err := os.ReadFile(dst); err == nil && !bytes.Equal(old, out) {
+			return nil, fmt.Errorf("%s já existe com outro conteúdo, talvez editado: mova ou apague o arquivo para decifrar de novo", dst)
+		}
+		return out, nil
 	})
 }
 
