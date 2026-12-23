@@ -71,6 +71,29 @@ func TestInspectGameMaker(t *testing.T) {
 	}
 }
 
+func TestInspectUnreal(t *testing.T) {
+	for name, engine := range map[string]string{
+		"Aventura.uproject":                         "Unreal Engine",
+		"Engine/Binaries/ThirdParty/NVIDIA/a.dll":   "Unreal Engine",
+		"Aventura/Content/Paks/pakchunk0-Win64.pak": "Unreal Engine",
+		"Content/Paks/pakchunk0-Win64.pak":          "Unreal Engine", // a pasta do projeto dentro do jogo
+		"id1/pak0.pak":                              "",              // Quake
+		"Content/Paks/leia.txt":                     "",
+	} {
+		root := t.TempDir()
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+		info, err := Inspect(root)
+		if err != nil || info.Engine != engine {
+			t.Errorf("%s: %q, esperava %q (%v)", name, info.Engine, engine, err)
+		}
+		if len(info.Steps) != 0 {
+			t.Errorf("%s: o Slime não traduz jogos da Unreal: %v", name, info.Steps)
+		}
+	}
+}
+
 func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"www/js/rpg_core.js", "www/save/file1.rpgsave", "www/img/a.rpgmvp"} {

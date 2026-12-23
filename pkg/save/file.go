@@ -12,6 +12,7 @@ import (
 	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/gamedb"
 	"github.com/BGLuis/save-maker/pkg/godot"
+	"github.com/BGLuis/save-maker/pkg/gvas"
 	"github.com/BGLuis/save-maker/pkg/nrbf"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/wolf"
@@ -127,6 +128,8 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		return doc, docErr
 	case err == errNotJSON && needsSignature:
 		return openSigned(data, bare, ext, db)
+	case err == errNotJSON && gvas.Wrapped(data):
+		return nil, gvas.ErrWrapped
 	case err == errNotJSON && ext == ".sav":
 		return nil, wolf.ErrNotSave
 	case err == errNotJSON && ext == ".es3":
@@ -144,12 +147,15 @@ var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, 
 var rubyHeader = []byte{4, 8}
 
 func signed(data []byte) bool {
-	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data)
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data)
 }
 
 func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
 	if nrbf.HasHeader(data) {
 		return openNRBF(data, box)
+	}
+	if gvas.HasHeader(data) {
+		return openGVAS(data, box)
 	}
 	if bytes.HasPrefix(data, lsdHeader) || ext == ".lsd" {
 		return openLSD(data, box, db)

@@ -53,16 +53,19 @@ var engines = []struct {
 	{engineGameMaker, []string{
 		"data.win", "game.unx", "assets/game.unx", "game.ios", "contents/resources/game.ios", "game.droid", "assets/game.droid",
 	}},
+	{engineUnreal, []string{"*.uproject", unrealTree}},
 }
 
 const (
 	engineGodot     = "Godot"
 	engineGameMaker = "GameMaker"
+	engineUnreal    = "Unreal Engine"
 	godotPack       = "*.pck com a marca do Godot"
+	unrealTree      = "pastas da Unreal"
 )
 
 // notInSlime são os motores que o Slime não lê; o vazio é o não reconhecido.
-var notInSlime = []string{"", engineGodot, engineGameMaker}
+var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal}
 
 // isGodotPack confere a marca do arquivo: o Wwise, usado em jogos de outros
 // motores, também grava os sons em .pck.
@@ -78,6 +81,13 @@ func isGodotPack(path string) bool {
 	magic := make([]byte, 4)
 	_, err = io.ReadFull(f, magic)
 	return err == nil && string(magic) == "GDPC"
+}
+
+// isUnreal reconhece as pastas de um jogo da Unreal. A extensão .pak sozinha não
+// basta, porque a Quake e outras engines também a usam.
+func isUnreal(rel string) bool {
+	return strings.HasPrefix(rel, "engine/binaries/") ||
+		filepath.Ext(rel) == ".pak" && strings.Contains("/"+rel, "/content/paks/")
 }
 
 const maxScan = 200_000
@@ -113,6 +123,9 @@ func Inspect(path string) (Info, error) {
 		seen["*"+filepath.Ext(rel)] = true
 		if isGodotPack(p) {
 			seen[godotPack] = true
+		}
+		if isUnreal(rel) {
+			seen[unrealTree] = true
 		}
 		if assets.PlainExt(p) != "" {
 			info.Encrypted++

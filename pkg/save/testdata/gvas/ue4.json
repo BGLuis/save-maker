@@ -1,0 +1,682 @@
+{
+ "header": {
+  "magic": 1396790855,
+  "save_game_version": 2,
+  "package_version": {
+   "ue4": 522,
+   "ue5": null
+  },
+  "engine_version_major": 4,
+  "engine_version_minor": 27,
+  "engine_version_patch": 2,
+  "engine_version_build": 0,
+  "engine_version": "++UE4+Release-4.27",
+  "custom_version": [
+   3,
+   [
+    {
+     "id": "82e77c4e-3323-43a5-b46b-13c597310df3",
+     "value": 0
+    }
+   ]
+  ]
+ },
+ "schemas": {
+  "schemas": {
+   "Gold": {
+    "data": {
+     "Other": "IntProperty"
+    }
+   },
+   "Karma": {
+    "data": {
+     "Other": "Int8Property"
+    }
+   },
+   "Small": {
+    "data": {
+     "Other": "Int16Property"
+    }
+   },
+   "Score": {
+    "data": {
+     "Other": "Int64Property"
+    }
+   },
+   "Port": {
+    "data": {
+     "Other": "UInt16Property"
+    }
+   },
+   "Seed": {
+    "data": {
+     "Other": "UInt32Property"
+    }
+   },
+   "Mask": {
+    "data": {
+     "Other": "UInt64Property"
+    }
+   },
+   "Speed": {
+    "data": {
+     "Other": "FloatProperty"
+    }
+   },
+   "Ratio": {
+    "data": {
+     "Other": "DoubleProperty"
+    }
+   },
+   "Alive": {
+    "data": {
+     "Other": "BoolProperty"
+    }
+   },
+   "Hard": {
+    "data": {
+     "Other": "BoolProperty"
+    }
+   },
+   "Level": {
+    "data": {
+     "Byte": null
+    }
+   },
+   "Class": {
+    "data": {
+     "Byte": "EClass"
+    }
+   },
+   "Rank": {
+    "data": {
+     "Enum": [
+      "ERank",
+      null
+     ]
+    }
+   },
+   "PlayerName": {
+    "data": {
+     "Other": "StrProperty"
+    }
+   },
+   "Title": {
+    "data": {
+     "Other": "StrProperty"
+    }
+   },
+   "Empty": {
+    "data": {
+     "Other": "StrProperty"
+    }
+   },
+   "MapName": {
+    "data": {
+     "Other": "NameProperty"
+    }
+   },
+   "Weapon": {
+    "data": {
+     "Other": "ObjectProperty"
+    }
+   },
+   "Nick": {
+    "data": {
+     "Other": "TextProperty"
+    }
+   },
+   "Motto": {
+    "data": {
+     "Other": "TextProperty"
+    }
+   },
+   "NoText": {
+    "data": {
+     "Other": "TextProperty"
+    }
+   },
+   "Position": {
+    "data": {
+     "Struct": {
+      "struct_type": "Vector",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Facing": {
+    "data": {
+     "Struct": {
+      "struct_type": "Rotator",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Spawn": {
+    "data": {
+     "Struct": {
+      "struct_type": {
+       "Struct": "Transform"
+      },
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Spawn.Rotation": {
+    "data": {
+     "Struct": {
+      "struct_type": "Quat",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Spawn.Translation": {
+    "data": {
+     "Struct": {
+      "struct_type": "Vector",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "SavedAt": {
+    "data": {
+     "Struct": {
+      "struct_type": "DateTime",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "PlayTime": {
+    "data": {
+     "Struct": {
+      "struct_type": "Timespan",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Id": {
+    "data": {
+     "Struct": {
+      "struct_type": "Guid",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Tint": {
+    "data": {
+     "Struct": {
+      "struct_type": "LinearColor",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Badge": {
+    "data": {
+     "Struct": {
+      "struct_type": "Color",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Cell": {
+    "data": {
+     "Struct": {
+      "struct_type": "IntPoint",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Bounds": {
+    "data": {
+     "Struct": {
+      "struct_type": "Box",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Tags": {
+    "data": {
+     "Struct": {
+      "struct_type": "GameplayTagContainer",
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Slots": {
+    "data": {
+     "Other": "IntProperty"
+    }
+   },
+   "Bag": {
+    "data": {
+     "Array": {
+      "Struct": {
+       "struct_type": {
+        "Struct": "ItemStack"
+       },
+       "id": "00000001-0002-0003-0004-000000000005"
+      }
+     }
+    }
+   },
+   "Bag.Id": {
+    "data": {
+     "Other": "NameProperty"
+    }
+   },
+   "Bag.Count": {
+    "data": {
+     "Other": "IntProperty"
+    }
+   },
+   "Bag.Stats": {
+    "data": {
+     "Struct": {
+      "struct_type": {
+       "Struct": "ItemStats"
+      },
+      "id": "00000000-0000-0000-0000-000000000000"
+     }
+    }
+   },
+   "Bag.Stats.Attack": {
+    "data": {
+     "Other": "FloatProperty"
+    }
+   },
+   "Bag.Stats.Note": {
+    "data": {
+     "Other": "StrProperty"
+    }
+   },
+   "Scores": {
+    "data": {
+     "Array": {
+      "Other": "IntProperty"
+     }
+    }
+   },
+   "Party": {
+    "data": {
+     "Array": {
+      "Other": "StrProperty"
+     }
+    }
+   },
+   "Fog": {
+    "data": {
+     "Array": {
+      "Byte": null
+     }
+    }
+   },
+   "Switches": {
+    "data": {
+     "Array": {
+      "Other": "BoolProperty"
+     }
+    }
+   },
+   "Path": {
+    "data": {
+     "Array": {
+      "Struct": {
+       "struct_type": "Vector",
+       "id": "00000000-0000-0000-0000-000000000000"
+      }
+     }
+    }
+   },
+   "NoItems": {
+    "data": {
+     "Array": {
+      "Other": "IntProperty"
+     }
+    }
+   },
+   "Flags": {
+    "data": {
+     "Map": {
+      "key_type": {
+       "Other": "NameProperty"
+      },
+      "value_type": {
+       "Other": "BoolProperty"
+      }
+     }
+    }
+   },
+   "Chests": {
+    "data": {
+     "Map": {
+      "key_type": {
+       "Other": "IntProperty"
+      },
+      "value_type": {
+       "Struct": {
+        "struct_type": {
+         "Struct": null
+        },
+        "id": "00000000-0000-0000-0000-000000000000"
+       }
+      }
+     }
+    }
+   },
+   "Chests.Open": {
+    "data": {
+     "Other": "BoolProperty"
+    }
+   },
+   "Chests.Coins": {
+    "data": {
+     "Other": "IntProperty"
+    }
+   },
+   "Unlocked": {
+    "data": {
+     "Set": {
+      "key_type": {
+       "Other": "NameProperty"
+      }
+     }
+    }
+   },
+   "OnChanged": {
+    "data": {
+     "Other": "MulticastInlineDelegateProperty"
+    }
+   },
+   "Skin": {
+    "data": {
+     "Other": "SoftObjectProperty"
+    }
+   },
+   "Seasons": {
+    "data": {
+     "Map": {
+      "key_type": {
+       "Struct": {
+        "struct_type": "Guid",
+        "id": "00000000-0000-0000-0000-000000000000"
+       }
+      },
+      "value_type": {
+       "Struct": {
+        "struct_type": {
+         "Struct": null
+        },
+        "id": "00000000-0000-0000-0000-000000000000"
+       }
+      }
+     }
+    }
+   },
+   "Seasons.Xp": {
+    "data": {
+     "Other": "IntProperty"
+    }
+   },
+   "Seen": {
+    "data": {
+     "Set": {
+      "key_type": {
+       "Struct": {
+        "struct_type": "Guid",
+        "id": "00000000-0000-0000-0000-000000000000"
+       }
+      }
+     }
+    }
+   },
+   "Marked": {
+    "id": "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+    "data": {
+     "Other": "IntProperty"
+    }
+   }
+  }
+ },
+ "root": {
+  "save_game_type": "/Script/Aventura.SaveAventura",
+  "properties": {
+   "Gold_0": 1500,
+   "Karma_0": -5,
+   "Small_0": -300,
+   "Score_0": -9007199254740993,
+   "Port_0": 65000,
+   "Seed_0": 4000000000,
+   "Mask_0": 18446744073709551615,
+   "Speed_0": 0.1,
+   "Ratio_0": 2.5,
+   "Alive_0": true,
+   "Hard_0": false,
+   "Level_0": 12,
+   "Class_0": "EClass::Mage",
+   "Rank_0": "ERank::Gold",
+   "PlayerName_0": "Ana",
+   "Title_0": "Heroína 勇者",
+   "Empty_0": "",
+   "MapName_0": "Vila_01",
+   "Weapon_0": "/Game/Itens/Espada.Espada_C",
+   "Nick_0": {
+    "flags": 2,
+    "variant": {
+     "None": {
+      "culture_invariant": "Aninha"
+     }
+    }
+   },
+   "Motto_0": {
+    "flags": 0,
+    "variant": {
+     "Base": {
+      "namespace": [
+       "Menu",
+       [
+        0
+       ]
+      ],
+      "key": "Lema",
+      "source_string": "Avante"
+     }
+    }
+   },
+   "NoText_0": {
+    "flags": 2,
+    "variant": {
+     "None": {
+      "culture_invariant": null
+     }
+    }
+   },
+   "Position_0": {
+    "x": 1.5,
+    "y": -2.0,
+    "z": 300.25
+   },
+   "Facing_0": {
+    "x": 0.0,
+    "y": 90.0,
+    "z": -45.0
+   },
+   "Spawn_0": {
+    "Rotation_0": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.5,
+     "w": 1.0
+    },
+    "Translation_0": {
+     "x": 10.0,
+     "y": 20.0,
+     "z": 30.0
+    }
+   },
+   "SavedAt_0": 638712719981234567,
+   "PlayTime_0": 937841230000,
+   "Id_0": "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+   "Tint_0": {
+    "r": 1.0,
+    "g": 0.5,
+    "b": 0.25,
+    "a": 1.0
+   },
+   "Badge_0": {
+    "r": 1,
+    "g": 2,
+    "b": 3,
+    "a": 255
+   },
+   "Cell_0": {
+    "x": -4,
+    "y": 7
+   },
+   "Bounds_0": {
+    "min": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    },
+    "max": {
+     "x": 1.0,
+     "y": 2.0,
+     "z": 3.0
+    },
+    "is_valid": true
+   },
+   "Tags_0": {
+    "gameplay_tags": [
+     {
+      "name": "Estado.Vivo"
+     },
+     {
+      "name": "Classe.Mago"
+     }
+    ]
+   },
+   "Slots_0": 10,
+   "Slots_1": 20,
+   "Slots_2": 30,
+   "Bag_0": [
+    {
+     "Id_0": "Pocao",
+     "Count_0": 3,
+     "Stats_0": {
+      "Attack_0": 1.5,
+      "Note_0": "nota Pocao"
+     }
+    },
+    {
+     "Id_0": "Chave",
+     "Count_0": 1,
+     "Stats_0": {
+      "Attack_0": 0.0,
+      "Note_0": "nota Chave"
+     }
+    }
+   ],
+   "Scores_0": [
+    10,
+    20,
+    30
+   ],
+   "Party_0": [
+    "Ana",
+    "Zé",
+    "Rui"
+   ],
+   "Fog_0": {
+    "Byte": [
+     0,
+     1,
+     255
+    ]
+   },
+   "Switches_0": [
+    true,
+    false
+   ],
+   "Path_0": [
+    {
+     "x": 1.0,
+     "y": 2.0,
+     "z": 3.0
+    },
+    {
+     "x": 4.0,
+     "y": 5.0,
+     "z": 6.0
+    }
+   ],
+   "NoItems_0": [],
+   "Flags_0": [
+    {
+     "key": "intro",
+     "value": true
+    },
+    {
+     "key": "chefe",
+     "value": false
+    }
+   ],
+   "Chests_0": [
+    {
+     "key": 40,
+     "value": {
+      "Open_0": true,
+      "Coins_0": 70
+     }
+    },
+    {
+     "key": 41,
+     "value": {
+      "Open_0": false,
+      "Coins_0": 5
+     }
+    }
+   ],
+   "Unlocked_0": [
+    "Arco",
+    "Machado"
+   ],
+   "OnChanged_0": [
+    {
+     "object": "/Engine/Transient.Jogo",
+     "delegate": "AoMudar"
+    }
+   ],
+   "Skin_0": {
+    "Old": {
+     "asset_path_name": "/Game/Trajes/Azul.Azul",
+     "sub_path_string": ""
+    }
+   },
+   "Seasons_0": [
+    {
+     "key": "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+     "value": {
+      "Xp_0": 900
+     }
+    },
+    {
+     "key": "00000001-0002-0003-0004-000000000005",
+     "value": {
+      "Xp_0": 0
+     }
+    }
+   ],
+   "Seen_0": [
+    "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+    "00000001-0002-0003-0004-000000000005"
+   ],
+   "Marked_0": 8
+  }
+ },
+ "extra": [
+  0,
+  0,
+  0,
+  0
+ ]
+}

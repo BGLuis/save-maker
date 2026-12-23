@@ -9,9 +9,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/BGLuis/save-maker/pkg/ticks"
 )
 
 // primitive é um tipo primitivo (2.1.2.3).
@@ -82,16 +83,7 @@ func (r *reader) primitive(p primitive) (value, error) {
 	return v, err
 }
 
-// Os ticks do .NET têm 100 ns e contam de 1/1/0001.
-const (
-	ticksPerSecond = 10_000_000
-	ticksPerDay    = 86_400 * ticksPerSecond
-	unixTicks      = 621_355_968_000_000_000
-	maxTicks       = 3_155_378_975_999_999_999
-	dateLayout     = "2006-01-02T15:04:05.9999999"
-
-	kindUTC = 1
-)
+const kindUTC = 1
 
 // show devolve o tipo e o texto de um primitivo, e onde os bytes dele terminam.
 // editable é falso nos valores que não têm como ser escritos de volta.
@@ -122,17 +114,14 @@ func (p primitive) show(data []byte, off int) (kind, text string, end int, edita
 	case primDouble:
 		text = showFloat(math.Float64frombits(binary.LittleEndian.Uint64(b)), 64)
 	case primTimeSpan:
-		kind, text = "string", showSpan(int64(binary.LittleEndian.Uint64(b)))
+		kind, text = "string", ticks.ShowSpan(int64(binary.LittleEndian.Uint64(b)))
 	case primDateTime:
 		kind = "string"
 		raw := binary.LittleEndian.Uint64(b)
-		ticks := int64(raw & (1<<62 - 1))
-		if ticks > maxTicks {
+		var ok bool
+		if text, ok = ticks.ShowDate(int64(raw & (1<<62 - 1))); !ok {
 			return kind, "data inválida", end, false
 		}
-		ticks -= unixTicks
-		sec := ticks / ticksPerSecond
-		text = time.Unix(sec, (ticks-sec*ticksPerSecond)*100).UTC().Format(dateLayout)
 		if raw>>62 == kindUTC {
 			text += "Z"
 		}
@@ -193,19 +182,18 @@ func (p primitive) parse(text string, old []byte) ([]byte, error) {
 		}
 		return appendText(nil, text), nil
 	case primTimeSpan:
-		ticks, err := parseSpan(text)
-		return binary.LittleEndian.AppendUint64(nil, uint64(ticks)), err
+		n, err := ticks.ParseSpan(text)
+		return binary.LittleEndian.AppendUint64(nil, uint64(n)), err
 	case primDateTime:
 		kind := binary.LittleEndian.Uint64(old) >> 62
 		if kind == kindUTC {
 			text = strings.TrimSuffix(text, "Z")
 		}
-		t, err := time.Parse(dateLayout, text)
-		if err != nil || t.Year() < 1 {
-			return nil, fmt.Errorf("%q não é uma data como 2024-12-31T23:59:59", text)
+		n, err := ticks.ParseDate(text)
+		if err != nil {
+			return nil, err
 		}
-		ticks := t.Unix()*ticksPerSecond + int64(t.Nanosecond()/100) + unixTicks
-		return binary.LittleEndian.AppendUint64(nil, uint64(ticks)|kind<<62), nil
+		return binary.LittleEndian.AppendUint64(nil, uint64(n)|kind<<62), nil
 	}
 	return p.parseInt(text)
 }
@@ -237,7 +225,6 @@ func (p primitive) parseInt(text string) ([]byte, error) {
 var (
 	decimalText = regexp.MustCompile(`^-?([0-9]+)(?:\.([0-9]+))?$`)
 	maxDecimal  = new(big.Int).Lsh(big.NewInt(1), 96)
-	spanText    = regexp.MustCompile(`^(-)?(?:([0-9]{1,8})\.)?([0-9]{1,2}):([0-9]{1,2}):([0-9]{1,2})(?:\.([0-9]{1,7}))?$`)
 )
 
 // checkDecimal aceita só o que o decimal do .NET guarda sem arredondar: um
@@ -251,45 +238,4 @@ func checkDecimal(text string) error {
 		return fmt.Errorf("%s não cabe no tipo decimal", text)
 	}
 	return nil
-}
-
-// showSpan escreve a duração como o .NET: [-][d.]hh:mm:ss[.fffffff].
-func showSpan(ticks int64) string {
-	n, out := uint64(ticks), ""
-	if ticks < 0 {
-		n, out = -n, "-"
-	}
-	if days := n / ticksPerDay; days > 0 {
-		out += fmt.Sprintf("%d.", days)
-	}
-	sec := n % ticksPerDay / ticksPerSecond
-	out += fmt.Sprintf("%02d:%02d:%02d", sec/3600, sec/60%60, sec%60)
-	if frac := n % ticksPerSecond; frac > 0 {
-		out += fmt.Sprintf(".%07d", frac)
-	}
-	return out
-}
-
-func parseSpan(text string) (int64, error) {
-	bad := fmt.Errorf("%q não é uma duração como 1.23:59:59 (dias.horas:minutos:segundos)", text)
-	m := spanText.FindStringSubmatch(text)
-	if m == nil {
-		return 0, bad
-	}
-	var part [4]uint64
-	for i := range part {
-		part[i], _ = strconv.ParseUint("0"+m[i+2], 10, 64)
-	}
-	frac, _ := strconv.ParseUint((m[6] + "0000000")[:7], 10, 64)
-	if part[0] > math.MaxInt64/ticksPerDay || part[1] > 23 || part[2] > 59 || part[3] > 59 {
-		return 0, bad
-	}
-	n := part[0]*ticksPerDay + (part[1]*3600+part[2]*60+part[3])*ticksPerSecond + frac
-	if m[1] != "" && n <= 1<<63 {
-		return int64(-n), nil
-	}
-	if n > math.MaxInt64 {
-		return 0, bad
-	}
-	return int64(n), nil
 }
