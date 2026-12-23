@@ -54,36 +54,84 @@ func Open(path string) (*File, error) {
 	return f, nil
 }
 
-// Decode identifica o formato pelo conteúdo e, na falta de assinatura, pela
-// extensão.
+// maxPacked limita os formatos binários tirados de uma camada, porque um byte do
+// save vira dezenas na memória e um arquivo minúsculo pode se expandir até
+// maxInflated.
+const maxPacked = 64 << 20
+
+// Decode identifica o formato pelo conteúdo, abrindo as camadas de compressão, e,
+// na falta de assinatura, pela extensão.
 func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
 	if len(data) == 0 {
 		return nil, errors.New("o arquivo está vazio")
 	}
 	ext := strings.ToLower(filepath.Ext(name))
-	switch {
-	case bytes.HasPrefix(data, lsdHeader) || ext == ".lsd":
-		return openLSD(data, db)
-	case bytes.HasPrefix(data, []byte{4, 8}) || ext == ".rvdata2" || ext == ".rvdata" || ext == ".rxdata":
-		engine := map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, ".rxdata": engineXP}[ext]
-		if engine == "" {
-			engine = "RPG Maker (Ruby Marshal)"
-		}
-		return openRuby(data, engine, db)
-	case ext == ".rpgsave":
+	bare := container{outer: "none"}
+	if signed(data) {
+		return openSigned(data, bare, ext, db)
+	}
+	switch ext {
+	case ".rpgsave":
 		return openJSON(data, "RPG Maker MV", db)
-	case ext == ".rmmzsave":
+	case ".rmmzsave":
 		return openJSON(data, "RPG Maker MZ", db)
 	}
-	doc, err := openWolf(data, db)
-	if err == nil || !errors.Is(err, wolf.ErrNotSave) {
-		return doc, err
-	}
-	doc, err = openJSON(data, "", db)
-	if err != nil && ext == ".sav" {
+	needsSignature := ext == ".lsd" || rubyEngines[ext] != ""
+
+	var doc Document
+	var docErr error
+	err := unwrap(data, maxInflated, func(data []byte, box container) bool {
+		tooLarge := !box.bare() && len(data) > maxPacked
+		if signed(data) {
+			if tooLarge {
+				docErr = errTooLarge
+			} else {
+				doc, docErr = openSigned(data, box, ext, db)
+			}
+			return true
+		}
+		if needsSignature {
+			return false
+		}
+		if !tooLarge {
+			if doc, docErr = openWolf(data, box, db); !errors.Is(docErr, wolf.ErrNotSave) {
+				return true
+			}
+		}
+		v, box, ok := parseJSON(data, box)
+		if ok {
+			doc, docErr = bindJSON(v, box, "", db)
+		}
+		return ok
+	})
+	switch {
+	case err == nil:
+		return doc, docErr
+	case err == errNotJSON && needsSignature:
+		return openSigned(data, bare, ext, db)
+	case err == errNotJSON && ext == ".sav":
 		return nil, wolf.ErrNotSave
 	}
-	return doc, err
+	return nil, err
+}
+
+var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, ".rxdata": engineXP}
+
+var rubyHeader = []byte{4, 8}
+
+func signed(data []byte) bool {
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader)
+}
+
+func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
+	if bytes.HasPrefix(data, lsdHeader) || ext == ".lsd" {
+		return openLSD(data, box, db)
+	}
+	engine := rubyEngines[ext]
+	if engine == "" {
+		engine = "RPG Maker (Ruby Marshal)"
+	}
+	return openRuby(data, box, engine, db)
 }
 
 // Edit aplica uma alteração que pode ser desfeita. Se fn falhar, o save volta ao
@@ -310,7 +358,7 @@ func Import(data []byte, compression string) ([]byte, error) {
 				return nil, err
 			}
 			if enc, _ := field(root, "encoding").(string); enc == "lzstring" {
-				box.inner = "lzstring"
+				box.inner = []string{"lzstring"}
 			}
 		}
 	}
@@ -319,5 +367,10 @@ func Import(data []byte, compression string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return box.encode(payload), nil
+	out := box.encode(payload)
+	// O lzstring só guarda texto: "lzstring+gzip", por exemplo, perderia dados.
+	if _, _, err := decodeJSON(out); err != nil {
+		return nil, fmt.Errorf("o save gerado com a compressão %q não pôde ser relido: %w", box, err)
+	}
+	return out, nil
 }
