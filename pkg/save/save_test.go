@@ -581,6 +581,31 @@ func TestWolfHeuristics(t *testing.T) {
 	}
 }
 
+// O autor do jogo escolhe os nomes dos campos, e a quantidade pode não ser
+// reconhecida: os itens ainda aparecem, mas a edição é recusada.
+func TestWolfInventoryWithoutQuantityField(t *testing.T) {
+	raw, err := os.ReadFile("../wolf/testdata/v92.sav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Decode("SaveData01.sav", raw, &gamedb.DB{Wolf: gamedb.Wolf{Variable: []wolf.Type{
+		{Name: "アイテム", Fields: []string{"効果", "名前"}, Rows: []string{"Poção", "Éter"}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Item{{"0", "Poção", 1}, {"1", "Éter", 1}}
+	if got := doc.Items(gamedb.Items); !reflect.DeepEqual(got, want) {
+		t.Errorf("itens %+v", got)
+	}
+	if err := doc.SetItem(gamedb.Items, "0", 9); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("editar sem saber onde fica a quantidade: %v", err)
+	}
+	if err := doc.SetActor("-1", "hp", 9); err == nil {
+		t.Error("personagem -1 não existe")
+	}
+}
+
 func TestErrorsNameTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ruim.rpgsave")
 	os.WriteFile(path, []byte("x"), 0o644)

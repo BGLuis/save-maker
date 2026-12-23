@@ -64,7 +64,7 @@ func (d *wolfDoc) restore(data []byte) error {
 }
 
 func (d *wolfDoc) cell(table, row, col int) *wolf.Cell {
-	if table >= len(d.Tables) || row >= len(d.Tables[table].Rows) || col >= len(d.Tables[table].Rows[row]) {
+	if min(table, row, col) < 0 || table >= len(d.Tables) || row >= len(d.Tables[table].Rows) || col >= len(d.Tables[table].Rows[row]) {
 		return nil
 	}
 	return d.Tables[table].Rows[row][col]
@@ -345,7 +345,7 @@ func (d *wolfDoc) Items(kind gamedb.Kind) []Item {
 			name = d.firstText(table, r)
 		}
 		qty := 1
-		if c := d.intCell(table, r, qtyField); qtyField >= 0 && c != nil {
+		if c := d.intCell(table, r, qtyField); c != nil {
 			qty = int(c.Int)
 		}
 		// Tabelas grandes reservam centenas de linhas vazias.
