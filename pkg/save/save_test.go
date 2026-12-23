@@ -208,8 +208,10 @@ func TestVariableKeepsItsType(t *testing.T) {
 }
 
 func TestContainersRoundTrip(t *testing.T) {
-	text := `{"party":{"_gold":7,"n":"ação 剣"}}`
-	for _, name := range []string{"none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8", "none+lzstring", "zlib+lzstring", "none+base64"} {
+	// Os "?" viram "/" no base64 e "_" no base64url, o que diferencia os dois.
+	text := `{"party":{"_gold":7,"n":"ação 剣  ???"}}`
+	for _, name := range []string{"none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8", "none+lzstring", "zlib+lzstring", "none+base64",
+		"zstd", "lz4", "bzip2", "xz", "lzma", "brotli", "none+base64url", "none+base64url-nopad", "zstd+base64url", "none+base64url+brotli"} {
 		raw, err := Import([]byte(text), name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -221,6 +223,24 @@ func TestContainersRoundTrip(t *testing.T) {
 		}
 		if got := (container{outer: "none"}).encode(v); string(got) != text {
 			t.Errorf("%s: %s", name, got)
+		}
+		doc, err := Decode("a.json", raw, &gamedb.DB{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := doc.SetGold(54321); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if raw, err = doc.Bytes(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		doc, err = Decode("a.json", raw, &gamedb.DB{})
+		if err != nil || doc.Container() != name {
+			t.Errorf("%s: após editar, %v", name, err)
+			continue
+		}
+		if n, _ := doc.Gold(); n != 54321 {
+			t.Errorf("%s: ouro %d após editar", name, n)
 		}
 	}
 }
@@ -425,6 +445,10 @@ func TestRejectsFilesThatAreNotSaves(t *testing.T) {
 		"global.rpgsave": `[null,{"title":"x"}]`,
 		"config.rpgsave": `{"alwaysDash":true}`,
 		"a.sav":          "texto",
+		"a.txt":          "Era uma vez um texto comum, sem nenhum save dentro.",
+		"palavra.txt":    "savegame_01",
+		"a.dat":          "\x0b\x02\x80lixo\x03",
+		"b.dat":          "\x5d\x00\x00\x80\x00\xff\xff\xff\xff\xff\xff\xff\xff\x00lixo",
 		"a.rvdata2":      "\x04\x08[\x00",
 		"a.lsd":          "\x0bLcfSaveData\x64\x7f",
 	} {

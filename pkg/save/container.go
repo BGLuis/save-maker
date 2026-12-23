@@ -29,8 +29,9 @@ type layer struct {
 	wrap func(data []byte) []byte
 }
 
-// layers está na ordem de tentativa. O raw-zlib não tem assinatura e aceita quase
-// qualquer coisa, por isso fica no fim.
+// layers está na ordem de tentativa. As camadas sem assinatura ficam no fim: o
+// raw-zlib, que aceita quase qualquer coisa, e depois dele o lzma e o brotli, para
+// que um save que já abria não mude de formato.
 var layers = []layer{
 	{"lzstring", true, func(data []byte, _ int) []byte {
 		out, _ := lzstring.DecompressFromBase64(data)
@@ -43,6 +44,8 @@ var layers = []layer{
 		}
 		return out
 	}, func(data []byte) []byte { return base64.StdEncoding.AppendEncode(nil, data) }},
+	{"base64url", true, unbase64URL, toBase64URL},
+	{"base64url-nopad", true, unbase64URLNoPad, toBase64URLNoPad},
 	{"gzip", false, func(data []byte, limit int) []byte {
 		r, err := gzip.NewReader(bytes.NewReader(data))
 		return inflate(r, err, limit)
@@ -50,12 +53,18 @@ var layers = []layer{
 		var buf bytes.Buffer
 		return deflate(&buf, gzip.NewWriter(&buf), data)
 	}},
+	{"zstd", false, unzstd, toZstd},
+	{"lz4", false, unlz4, toLZ4},
+	{"bzip2", false, unbzip2, toBzip2},
+	{"xz", false, unxz, toXZ},
 	{"zlib", false, unzlib, toZlib},
 	{"zlib-utf8", false, func(data []byte, limit int) []byte { return unzlib(latin1(data), limit) },
 		func(data []byte) []byte { return toLatin1UTF8(toZlib(data)) }},
 	{"raw-zlib-utf8", false, func(data []byte, limit int) []byte { return unflate(latin1(data), limit) },
 		func(data []byte) []byte { return toLatin1UTF8(toFlate(data)) }},
 	{"raw-zlib", false, unflate, toFlate},
+	{"lzma", false, unlzma, toLZMA},
+	{"brotli", false, unbrotli, toBrotli},
 }
 
 func layerNamed(name string) *layer {

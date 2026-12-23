@@ -4,11 +4,16 @@ go 1.27.5
 
 require (
 	github.com/BGLuis/slime-rpg v0.0.0-20261118040001-c3136ee55611
+	github.com/andybalholm/brotli v1.3.0
 	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/dsnet/compress v0.0.1
 	github.com/egoist/mygo v0.7.4
+	github.com/klauspost/compress v1.21.0
 	github.com/mattn/go-isatty v0.0.24
+	github.com/pierrec/lz4/v4 v4.2.0
+	github.com/ulikunitz/xz v0.5.18
 	golang.org/x/text v0.43.0
 )
 

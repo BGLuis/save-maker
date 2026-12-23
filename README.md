@@ -52,6 +52,8 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 
 Saves de qualquer um desses motores também abrem quando estão dentro de gzip, zlib ou base64 (ex.: um `.rvdata2` em gzip) e são gravados de volta do mesmo jeito.
 
+⚠️ Zstd, LZ4 (quadro), Brotli, BZip2, XZ, LZMA e Base64URL também são aceitos por fora de um save, mas são experimentais: foram testados só com saves sintéticos, comprimidos pelas ferramentas originais.
+
 # 📋 Motivo
 Apenas uma ferramenta para editar saves quando jogos bugam, que cresceu para as outras tarefas de quem mexe com RPG Maker.
 
