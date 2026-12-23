@@ -88,6 +88,7 @@ task install-desktop  # also creates the right-click menu (Linux)
 save-maker                          # terminal (or window, outside a terminal)
 save-maker --gui save/file1.rpgsave # opens a save in the window
 save-maker --tui "/games/My Game"   # shows the tools for a game
+save-maker --native "/games/My Game" # opens the new window (experimental)
 
 save-maker info "/games/My Game"
 save-maker unpack "/games/My Game/Game.rgss3a" -o extracted
@@ -99,6 +100,13 @@ save-maker import save1.json save/file1_edited.rpgsave
 ```
 
 No command deletes the game's original files.
+
+### New window
+⚠️ Experimental: `--native` opens a window without a webview, with a game library, save previews, every editor screen, search with `Ctrl K`, themes and the game tools. The default window is still the one from `--gui`.
+
+- Tested by hand only on Linux, with MV saves. On Windows, only the automated tests ran.
+- On Linux it does not need WebKitGTK, but it still needs GTK 3.
+- Japanese names need a Japanese font installed on the system.
 
 ### Tests
 ```sh
