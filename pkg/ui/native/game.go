@@ -176,6 +176,7 @@ func (a *app) gameScreen(c *ui.Context, p palette, fileOver bool) {
 	width, _ := c.Size()
 	ui.Column(c).Padding(24, 28).Gap(20).AlignItems(ui.Stretch).Children(func() {
 		a.gameCards(c, p, info, width, fileOver)
+		a.tools(c, p, width)
 		a.slotList(c, p)
 	})
 }

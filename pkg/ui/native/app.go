@@ -20,10 +20,14 @@ type screen int
 
 const (
 	startView screen = iota
+	libraryView
 	gameView
+	slotsView
 	saveView
 	charactersView
 	inventoryView
+	switchesView
+	treeView
 )
 
 // mouth é o que a boca faz depois de receber um arquivo.
@@ -156,7 +160,7 @@ func (a *app) home() {
 
 // editing informa se a tela mostra o save para editar.
 func (a *app) editing() bool {
-	return a.screen == saveView || a.screen == charactersView || a.screen == inventoryView
+	return a.screen >= saveView && a.screen <= treeView
 }
 
 // chewing informa se a boca na tela é a do trabalho em andamento.
@@ -260,12 +264,20 @@ func (a *app) view(c *ui.Context) {
 			case charactersView:
 				// A lista e o detalhe rolam cada um por si.
 				ui.Column(c).Grow(1).Basis(0).Children(func() { a.characters(c, p) })
+			case switchesView:
+				ui.Column(c).Grow(1).Basis(0).Children(func() { a.switches(c, p) })
+			case treeView:
+				ui.Column(c).Grow(1).Basis(0).Children(func() { a.tree(c, p) })
+			case slotsView:
+				ui.Column(c).Grow(1).Basis(0).Children(func() { a.slotsScreen(c, p) })
 			default:
 				// A chave separa a rolagem das telas.
 				ui.Scroll(c.Key(a.screen)).Grow(1).Basis(0).Children(func() {
 					switch a.screen {
 					case startView:
 						a.startScreen(c, p, over)
+					case libraryView:
+						a.libraryScreen(c, p)
 					case gameView:
 						a.gameScreen(c, p, over)
 					case saveView:
@@ -301,6 +313,12 @@ func (a *app) shortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.Key3) && a.doc.hasInventory() {
 		a.screen, a.byKey = inventoryView, true
+	}
+	if c.Shortcut(ui.Cmd, ui.Key4) && a.doc.hasSwitches() {
+		a.screen, a.byKey = switchesView, true
+	}
+	if c.Shortcut(ui.Cmd, ui.Key5) && a.doc.hasTree() {
+		a.screen, a.byKey = treeView, true
 	}
 	if !a.editing() {
 		return

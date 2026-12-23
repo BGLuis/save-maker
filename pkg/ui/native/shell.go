@@ -101,6 +101,14 @@ func (a *app) topbar(c *ui.Context, p palette) {
 			title = "Personagens"
 		case inventoryView:
 			title = "Inventário"
+		case switchesView:
+			title = "Switches & variáveis"
+		case treeView:
+			title = "Árvore de dados"
+		case libraryView:
+			title = "Biblioteca"
+		case slotsView:
+			title = "Saves do jogo"
 		}
 		heading(c, title, 20).SingleLine().Grow(1).Shrink(1)
 		if a.editing() {

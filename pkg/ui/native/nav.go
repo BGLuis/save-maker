@@ -83,6 +83,12 @@ func (a *app) sidebar(c *ui.Context, p palette, dark bool) {
 					if a.doc.hasInventory() && a.navItem(c, p, "Inventário", iconPackage, "Ctrl 3", a.screen == inventoryView) {
 						a.screen = inventoryView
 					}
+					if a.doc.hasSwitches() && a.navItem(c, p, "Switches & variáveis", iconToggle, "Ctrl 4", a.screen == switchesView) {
+						a.screen = switchesView
+					}
+					if a.doc.hasTree() && a.navItem(c, p, "Árvore de dados", iconBraces, "Ctrl 5", a.screen == treeView) {
+						a.screen = treeView
+					}
 				}
 			})
 		})

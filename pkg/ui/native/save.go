@@ -51,6 +51,9 @@ type openSave struct {
 	fields        map[fieldKey]*field // os campos numéricos já mostrados
 	inv           inventoryState
 
+	switches switchState
+	nodes    treeState
+
 	rev     int  // muda a cada edição, desfazer e refazer
 	leaving bool // outro save está para tomar o lugar: não edite
 
@@ -96,6 +99,11 @@ func (d *openSave) goldTyped() bool { return d.hasGold && d.draft != strconv.Ito
 
 // typed informa se há, no ouro ou em alguma quantidade, um valor por aplicar.
 func (d *openSave) typed() bool {
+	for _, x := range d.drafts() {
+		if x.typed() {
+			return true
+		}
+	}
 	for _, f := range d.fields {
 		if f.text != f.base {
 			return true
@@ -103,6 +111,24 @@ func (d *openSave) typed() bool {
 	}
 	return d.goldTyped()
 }
+
+// draft é o que uma tela guarda de digitado e ainda não aplicado, além dos
+// números de fields. Vale como alteração não salva, e o Salvar o aplica.
+type draft interface {
+	typed() bool
+	// check valida sem mudar nada; com um erro, mostra-o, leva a janela até ele e
+	// devolve false.
+	check(a *app) bool
+	// store grava o que foi digitado, dentro de uma edição.
+	store(doc save.Document) error
+	// settle esquece o que foi digitado, já aplicado.
+	settle()
+	// sync roda depois de cada edição, desfazer e refazer. O que foi digitado só se
+	// perde se a edição mudou aquele mesmo valor.
+	sync(d *openSave)
+}
+
+func (d *openSave) drafts() []draft { return []draft{&d.switches, &d.nodes} }
 
 func (d *openSave) unsaved() bool { return d.f.Dirty() || d.typed() }
 
@@ -117,6 +143,9 @@ func (d *openSave) changed() {
 	old, owned, stats, typed := d.gold, d.owned, d.stats, d.goldTyped()
 	d.rev++
 	d.read()
+	for _, x := range d.drafts() {
+		x.sync(d)
+	}
 	d.down = d.gold < old
 	// O que foi digitado só se perde se a edição mudou aquele mesmo valor.
 	if !typed || d.gold != old {
@@ -442,6 +471,11 @@ func (a *app) applyTyped() bool {
 		a.showField(k)
 		return false
 	}
+	for _, x := range d.drafts() {
+		if x.typed() && !x.check(a) {
+			return false
+		}
+	}
 	err := d.f.Edit(func(doc save.Document) error {
 		if gold >= 0 {
 			if err := doc.SetGold(gold); err != nil {
@@ -456,6 +490,14 @@ func (a *app) applyTyped() bool {
 				return err
 			}
 		}
+		for _, x := range d.drafts() {
+			if !x.typed() {
+				continue
+			}
+			if err := x.store(doc); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -467,6 +509,9 @@ func (a *app) applyTyped() bool {
 	}
 	for k, n := range amounts {
 		d.fields[k].reset(n)
+	}
+	for _, x := range d.drafts() {
+		x.settle()
 	}
 	d.changed()
 	return true

@@ -55,6 +55,11 @@ var (
 	iconRedo    = lineIcon("M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3")
 	iconExport  = lineIcon("M12 3v12M7 10l5 5 5-5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3")
 	iconGrid    = lineIcon("M4 4h7v9H4ZM13 4h7v5h-7ZM4 15h7v5H4ZM13 11h7v9h-7Z")
+	iconToggle  = lineIcon("M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6ZM16 10a2 2 0 1 0 0 4a2 2 0 0 0 0-4")
+	iconBraces  = lineIcon("M9 4H8a3 3 0 0 0-3 3v2a3 3 0 0 1-2 3 3 3 0 0 1 2 3v2a3 3 0 0 0 3 3h1M15 4h1a3 3 0 0 1 3 3v2a3 3 0 0 0 2 3 3 3 0 0 0-2 3v2a3 3 0 0 1-3 3h-1")
+	iconCopy    = lineIcon("M9 8h11v13H9ZM15 8V3H4v13h5")
+	iconImport  = lineIcon("M12 15V3M7 8l5-5 5 5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3")
+	iconRefresh = lineIcon("M20 11a8 8 0 0 0-14-5L3 9M3 4v5h5M4 13a8 8 0 0 0 14 5l3-3M21 20v-5h-5")
 	iconHome    = lineIcon("M4 4v16M9 4v16M14 5l5 15")
 )
 
