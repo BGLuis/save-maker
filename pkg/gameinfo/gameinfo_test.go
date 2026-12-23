@@ -59,6 +59,7 @@ func TestQuoteDoesNotLetAFolderNameRunCommands(t *testing.T) {
 		{"linux", "/j/$(id)", "'/j/$(id)'"},
 		{"linux", "/j/a'; id", `'/j/a'\''; id'`},
 		{"linux", "/j/a\nid", "<caminho>"},
+		{"linux", `/j/x\'; id #`, "<caminho>"},
 		{"windows", `C:\Jogos\A & B`, `"C:\Jogos\A & B"`},
 		{"windows", `C:\Jogos\$(calc)`, "<caminho>"},
 		{"windows", `C:\Jogos\a”; calc; “`, "<caminho>"},

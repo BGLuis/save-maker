@@ -125,7 +125,8 @@ func steps(info Info) []string {
 // quote prepara um caminho para ser colado no shell: o nome da pasta vem de quem
 // distribuiu o jogo e não pode virar comando.
 func quote(path, goos string) string {
-	unsafe := ""
+	// Entre aspas simples a barra invertida é literal no sh, mas escapa no fish.
+	unsafe := `\`
 	if goos == "windows" {
 		// O cmd e o PowerShell expandem estes mesmo entre aspas duplas, e o
 		// PowerShell aceita as aspas curvas como delimitador.
