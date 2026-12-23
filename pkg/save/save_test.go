@@ -2,6 +2,7 @@ package save
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -703,5 +704,21 @@ func TestHealNeverLowersHP(t *testing.T) {
 	most, _ := healed.Stat("mmp")
 	if hp != full+50 || mp != most {
 		t.Errorf("HP %d, esperava %d; MP %d, esperava %d", hp, full+50, mp, most)
+	}
+}
+
+// Um número como 007 não é JSON: gravado assim, o jogo não abriria o save.
+func TestTypedNumbersStayReadableByTheGame(t *testing.T) {
+	for _, text := range []string{"007", "-01", "1."} {
+		f := mustOpen(t, copyFixture(t, fixtures+"file2.rpgsave"))
+		if err := f.Edit(func(d Document) error { return d.SetVariable(4, text) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Doc.(Tree).SetNode([]string{"party", "_gold"}, text); err == nil {
+			t.Errorf("a árvore aceitou %q como número", text)
+		}
+		if out := f.Export(); !json.Valid(out) {
+			t.Errorf("%q deixou o save ilegível", text)
+		}
 	}
 }

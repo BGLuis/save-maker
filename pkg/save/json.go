@@ -1,6 +1,7 @@
 package save
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -131,7 +132,9 @@ func convert(current any, text string) (any, error) {
 	case *ojson.Object, *ojson.Array:
 		return nil, errors.New("esta variável guarda um valor composto; edite pela árvore de dados")
 	}
-	if n, err := ojson.Parse([]byte(strings.TrimSpace(text))); err == nil {
+	// O ojson aceita números como 007, que o jogo não conseguiria reler.
+	number := []byte(strings.TrimSpace(text))
+	if n, err := ojson.Parse(number); err == nil && json.Valid(number) {
 		if num, ok := n.(ojson.Number); ok {
 			return num, nil
 		}
