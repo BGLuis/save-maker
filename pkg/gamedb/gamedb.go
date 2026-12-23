@@ -8,16 +8,21 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/marshal"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/rgssad"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 	"github.com/BGLuis/slime-rpg/pkg/extractor/wolfrpg"
 )
+
+// fileLimit é o maior arquivo de dados lido de um jogo.
+const fileLimit = 256 << 20
 
 // Kind é uma categoria de inventário.
 type Kind string
@@ -44,8 +49,9 @@ func (k Kind) Label() string {
 
 // Entry é um registro nomeado do banco.
 type Entry struct {
-	ID   int
-	Name string
+	ID          int
+	Name        string
+	Description string // em uma linha, sem os códigos de escape
 }
 
 type class struct {
@@ -126,7 +132,7 @@ func Load(dir, saveDir string) *DB {
 		if !ok {
 			return nil
 		}
-		data, _ := os.ReadFile(path)
+		data, _ := fsutil.ReadFile(path, fileLimit)
 		return data
 	}
 	db := load(read)
@@ -142,13 +148,17 @@ func loadPacked(base, saveDir string) *DB {
 	for _, pattern := range []string{"*.rgss3a", "*.rgss2a", "*.rgssad"} {
 		matches, _ := filepath.Glob(filepath.Join(base, pattern))
 		for _, m := range matches {
+			// Abrir um pipe esperaria para sempre.
+			if info, err := os.Stat(m); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
 			a, err := rgssad.Open(m)
 			if err != nil {
 				continue
 			}
 			db := load(func(name string) []byte {
 				for _, e := range a.Entries {
-					if strings.EqualFold(e.Path, "Data/"+name) {
+					if strings.EqualFold(e.Path, "Data/"+name) && e.Size <= fileLimit {
 						data, _ := a.Read(e)
 						return data
 					}
@@ -208,7 +218,7 @@ func load(read source) *DB {
 	for kind, base := range map[Kind]string{Items: "Items", Weapons: "Weapons", Armors: "Armors"} {
 		table(base, func(id int, rec record) {
 			if name := strings.TrimSpace(rec.text("name")); name != "" {
-				db.catalog[kind] = append(db.catalog[kind], Entry{id, name})
+				db.catalog[kind] = append(db.catalog[kind], Entry{id, name, plainText(rec.text("description"))})
 			}
 		})
 	}
@@ -226,6 +236,21 @@ func load(read source) *DB {
 		return nil
 	}
 	return db
+}
+
+// escapeCodes são os comandos de texto do RPG Maker e dos plugins, como \C[1],
+// \I[2] e \{. A barra dupla é uma barra.
+var escapeCodes = regexp.MustCompile(`\\(\\|[A-Za-z]+(\[[^\]]*\]|<[^>]*>)|[Gg]|[{}$.|!<>^])`)
+
+// plainText deixa uma descrição legível fora do jogo.
+func plainText(s string) string {
+	s = escapeCodes.ReplaceAllStringFunc(s, func(code string) string {
+		if code == `\\` {
+			return `\`
+		}
+		return ""
+	})
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // record dá acesso uniforme a um registro JSON ou Ruby.
@@ -457,7 +482,7 @@ func (w *Wolf) load(read source) bool {
 // entre um tipo do save e um tipo do DataBase.
 func (w *Wolf) loadNameMap(dirs ...string) {
 	for _, d := range dirs {
-		data, err := os.ReadFile(filepath.Join(d, "wolf_name_map.json"))
+		data, err := fsutil.ReadFile(filepath.Join(d, "wolf_name_map.json"), fileLimit)
 		if err != nil {
 			continue
 		}

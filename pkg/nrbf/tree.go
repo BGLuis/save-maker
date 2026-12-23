@@ -406,7 +406,12 @@ func (f *File) Children(path []string) ([]Node, error) {
 }
 
 // Set troca um valor simples, mantendo o tipo.
-func (f *File) Set(path []string, text string) error {
+func (f *File) Set(path []string, text string) error { return f.set(path, text, true) }
+
+// Check devolve o erro que Set daria, sem mudar o arquivo.
+func (f *File) Check(path []string, text string) error { return f.set(path, text, false) }
+
+func (f *File) set(path []string, text string, write bool) error {
 	if len(path) == 0 {
 		return errors.New("a raiz não pode ser trocada")
 	}
@@ -432,7 +437,7 @@ func (f *File) Set(path []string, text string) error {
 	case v.kind == isPrimitive:
 		_, _, end, _ := v.prim.show(f.data, v.off)
 		data, err := v.prim.parse(text, f.data[v.off:end])
-		if err != nil {
+		if err != nil || !write {
 			return err
 		}
 		return f.apply(patch{v.off, end, data})
@@ -440,7 +445,13 @@ func (f *File) Set(path []string, text string) error {
 		if want := len(utf16.Encode([]rune(n.Value))); len(utf16.Encode([]rune(text))) != want {
 			return fmt.Errorf("este vetor guarda exatamente %d caracteres", want)
 		}
+		if !write {
+			return nil
+		}
 		return f.apply(patch{v.obj.data, v.obj.end, []byte(text)})
+	}
+	if !write {
+		return nil
 	}
 	return f.setText(v, text)
 }

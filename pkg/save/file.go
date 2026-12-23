@@ -307,6 +307,15 @@ func jsonOf(d Document) *jsonDoc {
 	return nil
 }
 
+// ExportTo grava em path o JSON de Export. Recusa o próprio save, que seria
+// trocado por um JSON que o jogo não lê, sem backup.
+func (f *File) ExportTo(path string) error {
+	if fsutil.SameFile(path, f.Path) {
+		return errors.New("escolha outro nome para o JSON: este é o próprio save")
+	}
+	return fsutil.WriteAtomic(path, f.Export())
+}
+
 // Export devolve o save em JSON legível. Só o de MV, MZ, JSON genérico e Easy
 // Save 3 pode ser importado de volta; os outros formatos geram, para consulta, a
 // árvore de dados inteira ou, se não a oferecem, um resumo.

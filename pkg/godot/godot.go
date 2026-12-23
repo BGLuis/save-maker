@@ -284,7 +284,12 @@ func (f *File) Children(path []string) ([]Node, error) {
 }
 
 // Set troca um valor simples, mantendo o tipo e o tamanho dele.
-func (f *File) Set(path []string, value string) error {
+func (f *File) Set(path []string, value string) error { return f.set(path, value, true) }
+
+// Check devolve o erro que Set daria, sem mudar o arquivo.
+func (f *File) Check(path []string, value string) error { return f.set(path, value, false) }
+
+func (f *File) set(path []string, value string, write bool) error {
 	n, err := f.lookup(path)
 	if err != nil {
 		return err
@@ -293,7 +298,7 @@ func (f *File) Set(path []string, value string) error {
 		return ErrReadOnly
 	}
 	raw, err := encode(n.form, value)
-	if err != nil {
+	if err != nil || !write {
 		return err
 	}
 	data := slices.Concat(f.data[:n.start], raw, f.data[n.end:])

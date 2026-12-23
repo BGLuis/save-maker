@@ -142,6 +142,11 @@ func Unpack(path, out string, progress Progress) ([]Result, error) {
 		switch {
 		case dir == "":
 			dir = strings.TrimSuffix(a, filepath.Ext(a)) + "_extraido"
+			// Um jogo pode trazer um link com esse nome, que levaria a extração para
+			// fora dele. O destino que o usuário escolhe pode ser um link.
+			if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+				return results, fmt.Errorf("o destino %s já existe e não é uma pasta", dir)
+			}
 		case len(archives) > 1:
 			dir = filepath.Join(out, strings.TrimSuffix(filepath.Base(a), filepath.Ext(a)))
 		}
@@ -160,7 +165,12 @@ func unpackOne(path, out string, progress Progress) (Result, error) {
 		return Result{}, err
 	}
 	defer a.close()
-	if entries, err := os.ReadDir(out); err == nil && len(entries) > 0 {
+	// Sem conseguir listar o destino, não dá para saber se há links dentro dele.
+	entries, err := os.ReadDir(out)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Result{}, fmt.Errorf("não foi possível conferir a pasta de destino: %w", err)
+	}
+	if len(entries) > 0 {
 		return Result{}, fmt.Errorf("a pasta de destino %s já existe e não está vazia", out)
 	}
 	res := Result{Archive: path, Kind: a.kind, Out: out}

@@ -63,6 +63,33 @@ func TestDecryptGameToAnotherFolder(t *testing.T) {
 	}
 }
 
+// Quem decifrou e editou uma imagem não pode perdê-la ao decifrar de novo.
+func TestDecryptAgainKeepsEditedFiles(t *testing.T) {
+	for name, inPlace := range map[string]bool{"outra pasta": false, "dentro do jogo": true} {
+		t.Run(name, func(t *testing.T) {
+			root := game(t, `{"encryptionKey":"`+keyHex+`","hasEncryptedImages":true}`)
+			opt, out := Options{}, root
+			if !inPlace {
+				out = t.TempDir()
+				opt.Out = out
+			}
+			for range 2 { // o que não mudou pode ser decifrado de novo
+				if _, err := DecryptAll(root, opt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			edited := filepath.Join(out, "www/img/characters/A.png")
+			os.WriteFile(edited, []byte("editada"), 0o644)
+			if _, err := DecryptAll(root, opt); err == nil || !strings.Contains(err.Error(), edited) {
+				t.Errorf("esperava um erro com o arquivo: %v", err)
+			}
+			if got, _ := os.ReadFile(edited); string(got) != "editada" {
+				t.Error("a imagem editada foi sobrescrita")
+			}
+		})
+	}
+}
+
 func TestInPlaceTurnsFlagsOffAndEncryptTurnsThemOn(t *testing.T) {
 	root := game(t, "\ufeff"+`{"a":1,"encryptionKey":"`+keyHex+`","hasEncryptedImages":true,"hasEncryptedAudio":true,"z":2}`)
 	if _, err := DecryptAll(root, Options{}); err != nil {

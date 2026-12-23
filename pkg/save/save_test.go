@@ -2,6 +2,8 @@ package save
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -619,5 +621,104 @@ func TestHealUsesClassCurve(t *testing.T) {
 	full, _ := a.Stat("mhp")
 	if hp != full || hp != 261 {
 		t.Errorf("hp %d de %d, esperava 261", hp, full)
+	}
+}
+
+// Exportar por cima do save trocaria o jogo salvo por um JSON que o jogo não lê.
+func TestExportRefusesTheSaveItself(t *testing.T) {
+	path := copyFixture(t, "../../tests/fixtures/file2.rpgsave")
+	f := mustOpen(t, path)
+	link := filepath.Join(t.TempDir(), "atalho.json")
+	if err := os.Link(path, link); err != nil {
+		t.Skip("sem links neste sistema:", err)
+	}
+	want, _ := os.ReadFile(path)
+	for _, dst := range []string{path, link} {
+		if f.ExportTo(dst) == nil {
+			t.Errorf("exportou para %s", dst)
+		}
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, want) {
+		t.Error("o save foi trocado")
+	}
+	if err := f.ExportTo(path + ".json"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestQuickForOnlyTouchesTheChosenActor(t *testing.T) {
+	f := mustOpen(t, copyFixture(t, "testdata/Save01.lsd"))
+	other := f.Doc.Actors()[1].ID
+	if err := f.QuickFor(MaxStats, other); err != nil {
+		t.Fatal(err)
+	}
+	a := f.Doc.Actors()
+	outAtk, _ := a[0].Stat("atk_plus")
+	inAtk, _ := a[1].Stat("atk_plus")
+	if outAtk != 5 || inAtk != 999 {
+		t.Errorf("%+v", a)
+	}
+	if ok, err := f.Undo(); !ok || err != nil || f.CanUndo() {
+		t.Errorf("a ação é uma edição só: %v %v", ok, err)
+	}
+	if !Applies(a[1], MaxStats) || Applies(a[1], Heal) {
+		t.Error("sem máximo conhecido não há o que curar")
+	}
+}
+
+// Base só existe quando o banco conhece a classe: senão o total seria inventado.
+func TestStatBaseNeedsTheClassCurve(t *testing.T) {
+	f := mustOpen(t, copyFixture(t, fixtures+"file2.rpgsave"))
+	for _, s := range f.Doc.Actors()[0].Stats {
+		if strings.HasSuffix(s.Key, "_plus") && s.Base != nil {
+			t.Errorf("sem banco, %s não tem base", s.Key)
+		}
+	}
+	src, _ := filepath.Abs(fixtures + "file2.rpgsave")
+	a := mustOpen(t, src).Doc.Actors()[0]
+	full, _ := a.Stat("mhp")
+	for _, s := range a.Stats {
+		if s.Key == "mhp_plus" && (s.Base == nil || *s.Base+s.Value != full) {
+			t.Errorf("base de HP %v não fecha com o máximo %d", s.Base, full)
+		}
+	}
+}
+
+// O máximo do MV é calculado sem o equipamento, que pode ter levado o HP além.
+func TestHealNeverLowersHP(t *testing.T) {
+	src, _ := filepath.Abs(fixtures + "file2.rpgsave")
+	f := mustOpen(t, src)
+	a := f.Doc.Actors()[0]
+	full, _ := a.Stat("mhp")
+	if err := f.Edit(func(d Document) error {
+		return errors.Join(d.SetActor(a.ID, "hp", full+50), d.SetActor(a.ID, "mp", 0))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.QuickFor(Heal, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	healed := f.Doc.Actors()[0]
+	hp, _ := healed.Stat("hp")
+	mp, _ := healed.Stat("mp")
+	most, _ := healed.Stat("mmp")
+	if hp != full+50 || mp != most {
+		t.Errorf("HP %d, esperava %d; MP %d, esperava %d", hp, full+50, mp, most)
+	}
+}
+
+// Um número como 007 não é JSON: gravado assim, o jogo não abriria o save.
+func TestTypedNumbersStayReadableByTheGame(t *testing.T) {
+	for _, text := range []string{"007", "-01", "1."} {
+		f := mustOpen(t, copyFixture(t, fixtures+"file2.rpgsave"))
+		if err := f.Edit(func(d Document) error { return d.SetVariable(4, text) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Doc.(Tree).SetNode([]string{"party", "_gold"}, text); err == nil {
+			t.Errorf("a árvore aceitou %q como número", text)
+		}
+		if out := f.Export(); !json.Valid(out) {
+			t.Errorf("%q deixou o save ilegível", text)
+		}
 	}
 }

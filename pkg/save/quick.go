@@ -43,6 +43,19 @@ func (f *File) Quick(action Quick) error {
 	if party := slices.DeleteFunc(slices.Clone(actors), func(a Actor) bool { return !a.InParty }); len(party) > 0 {
 		actors = party
 	}
+	return f.apply(action, actors)
+}
+
+// QuickFor aplica a ação só aos personagens de ids, como uma única edição.
+func (f *File) QuickFor(action Quick, ids ...string) error {
+	actors := slices.DeleteFunc(f.Doc.Actors(), func(a Actor) bool { return !slices.Contains(ids, a.ID) })
+	return f.apply(action, actors)
+}
+
+// Applies informa se a ação tem o que fazer neste personagem.
+func Applies(a Actor, action Quick) bool { return len(targets(a, action)) > 0 }
+
+func (f *File) apply(action Quick, actors []Actor) error {
 	changed := false
 	err := f.Edit(func(d Document) error {
 		for _, a := range actors {
@@ -72,8 +85,10 @@ func targets(a Actor, action Quick) map[string]int {
 			for _, c := range p.current {
 				for _, m := range p.max {
 					if full, ok := a.Stat(m); ok && full > 0 {
-						if _, ok := a.Stat(c); ok {
-							out[c] = full
+						if now, ok := a.Stat(c); ok {
+							// O máximo calculado não conta o equipamento: o herói pode
+							// estar acima dele, e curar não tira HP.
+							out[c] = max(now, full)
 						}
 					}
 				}

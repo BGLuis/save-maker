@@ -223,7 +223,7 @@ func (d *rubyDoc) Actors() []Actor {
 			})...)
 			for i, p := range paramStats {
 				v, _ := marshal.AsInt(plus.Items[i])
-				a.Stats = append(a.Stats, Stat{Key: p.key, Label: p.label, Value: v})
+				a.Stats = append(a.Stats, Stat{Key: p.key, Label: p.label, Value: v, Base: classBase(d.db, class, level, i)})
 			}
 		}
 		out = append(out, a)

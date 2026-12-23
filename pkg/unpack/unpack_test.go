@@ -62,6 +62,48 @@ func TestUnpackRefusesPathsOutsideTheOutput(t *testing.T) {
 	}
 }
 
+func TestUnpackRefusesLinkedDefaultOutput(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	path := filepath.Join(root, "Data.wolf")
+	wolfArchive(t, path, map[string]string{"Game.dat": "x"})
+	link := filepath.Join(root, "Data_extraido")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skip(err) // o Windows só permite links com um privilégio
+	}
+	if _, err := Unpack(path, "", nil); err == nil {
+		t.Error("o link trazido pelo jogo foi seguido")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) > 0 {
+		t.Errorf("gravou fora do jogo: %v", entries)
+	}
+	if _, err := Unpack(path, link, nil); err != nil {
+		t.Errorf("um destino escolhido pelo usuário pode ser um link: %v", err)
+	}
+}
+
+func TestUnpackRefusesOutputItCannotList(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "Data.wolf")
+	wolfArchive(t, path, map[string]string{"Game.dat": "do pacote"})
+	victim, out := filepath.Join(root, "alheio.txt"), filepath.Join(root, "Data_extraido")
+	os.WriteFile(victim, []byte("intacto"), 0o644)
+	os.Mkdir(out, 0o755)
+	if err := os.Symlink(victim, filepath.Join(out, "Game.dat")); err != nil {
+		t.Skip(err)
+	}
+	os.Chmod(out, 0o333)
+	defer os.Chmod(out, 0o755)
+	if _, err := os.ReadDir(out); err == nil {
+		t.Skip("este usuário lê a pasta mesmo sem permissão")
+	}
+	if _, err := Unpack(path, "", nil); err == nil {
+		t.Error("extraiu sem conferir o destino")
+	}
+	if got, _ := os.ReadFile(victim); string(got) != "intacto" {
+		t.Errorf("gravou através do link: %q", got)
+	}
+}
+
 func TestUnpackUnknown(t *testing.T) {
 	if _, err := Unpack(t.TempDir(), "", nil); !errors.Is(err, ErrUnknown) {
 		t.Errorf("got %v", err)

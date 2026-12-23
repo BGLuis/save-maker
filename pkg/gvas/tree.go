@@ -131,7 +131,13 @@ func (f *File) Children(path []string) ([]Node, error) {
 }
 
 // Set troca um valor simples, mantendo o tipo dele.
-func (f *File) Set(path []string, value string) error {
+func (f *File) Set(path []string, value string) error { return f.set(path, value, true) }
+
+// Check devolve o erro que Set daria, sem mudar o arquivo. Só fica de fora o que
+// aparece ao reler o arquivo alterado.
+func (f *File) Check(path []string, value string) error { return f.set(path, value, false) }
+
+func (f *File) set(path []string, value string, write bool) error {
 	if len(path) == 0 {
 		return errors.New("a raiz não pode ser trocada")
 	}
@@ -158,6 +164,9 @@ func (f *File) Set(path []string, value string) error {
 				return errors.New("este conjunto já tem esse valor, e o jogo descartaria a repetição")
 			}
 		}
+	}
+	if !write {
+		return nil
 	}
 	data := slices.Concat(f.data[:n.off], raw, f.data[n.end:])
 	grown := int64(len(raw)) - int64(n.end-n.off)

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/BGLuis/save-maker/pkg/assets"
-	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/gamedb"
 	"github.com/BGLuis/save-maker/pkg/gameinfo"
 	"github.com/BGLuis/save-maker/pkg/library"
@@ -241,7 +240,7 @@ func (s *Service) Export() (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
-	_, err = s.with(func(f *save.File) error { return fsutil.WriteAtomic(path, f.Export()) })
+	_, err = s.with(func(f *save.File) error { return f.ExportTo(path) })
 	return path, err
 }
 
