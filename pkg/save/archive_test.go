@@ -227,6 +227,20 @@ func TestArchiveHoldsAnyFormat(t *testing.T) {
 	}
 }
 
+func TestArchiveIgnoresSettingsNextToTheSave(t *testing.T) {
+	settings := archived{"settings.ini", "[video]\nwidth=1920\n"}
+	f := openBytes(t, "a.zip", zipOf(t, settings, archived{"save.json", archivedSave}, archived{"input.ini", "[k]\na=\"b\"\n"}))
+	if !strings.Contains(f.Doc.Container(), "save.json") {
+		t.Errorf("aberto como %q", f.Doc.Container())
+	}
+	if f = openBytes(t, "a.zip", zipOf(t, settings)); f.Doc.Engine() != engineGenericINI {
+		t.Errorf("sozinho, o INI deveria abrir: %q", f.Doc.Engine())
+	}
+	if _, err := Decode("a.zip", zipOf(t, settings, archived{"b.ini", settings.body}), &gamedb.DB{}); err == nil || !strings.Contains(err.Error(), "b.ini") {
+		t.Errorf("dois INI: %v", err)
+	}
+}
+
 func rawZip(t *testing.T, h zip.FileHeader, body string) []byte {
 	t.Helper()
 	var buf bytes.Buffer

@@ -85,7 +85,8 @@ func openArchive(data []byte, box container, budget *int, db *gamedb.DB) (doc Do
 		return nil, true, fmt.Errorf("%s: %w", format, errTooLarge)
 	}
 
-	var names, saves, problems []string
+	var names, saves, configs, problems []string
+	var config Document
 	for _, e := range entries {
 		names = append(names, fmt.Sprintf("%q", e.name))
 		d, err := openEntry(&pack{format: format, box: box, data: data, entry: e}, budget, db)
@@ -93,12 +94,19 @@ func openArchive(data []byte, box container, budget *int, db *gamedb.DB) (doc Do
 			return nil, true, fmt.Errorf("%s: %w", format, errTooLarge)
 		}
 		switch {
+		case err == nil && d.Engine() == engineGenericINI:
+			config = d
+			configs = append(configs, fmt.Sprintf("%q", e.name))
 		case err == nil:
 			doc = d
 			saves = append(saves, fmt.Sprintf("%q", e.name))
 		case !errors.Is(err, errNotJSON) && !errors.Is(err, wolf.ErrNotSave):
 			problems = append(problems, fmt.Sprintf("%q: %v", e.name, err))
 		}
+	}
+	// Um INI comum ao lado do save costuma ser a configuração do jogo.
+	if len(saves) == 0 {
+		doc, saves = config, configs
 	}
 	switch {
 	case len(saves) == 1:
