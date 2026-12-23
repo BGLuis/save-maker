@@ -69,7 +69,7 @@ Just a tool to edit saves when games bug out, which grew to cover the other chor
 ### Requirements
 - [Go 1.27+](https://go.dev/dl/)
 - [Task](https://taskfile.dev/) *(optional)*
-- For the window on Linux, GTK 3 and WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian and Ubuntu). On Windows, WebView2, which ships with Windows 11.
+- For the window on Linux, GTK 3 (`libgtk-3-0t64` on Debian 13 and Ubuntu 24.04, `libgtk-3-0` on earlier versions). Japanese names need a Japanese font installed.
 
 ### Installation
 ```sh
@@ -88,7 +88,6 @@ task install-desktop  # also creates the right-click menu (Linux)
 save-maker                          # terminal (or window, outside a terminal)
 save-maker --gui save/file1.rpgsave # opens a save in the window
 save-maker --tui "/games/My Game"   # shows the tools for a game
-save-maker --native "/games/My Game" # opens the new window (experimental)
 
 save-maker info "/games/My Game"
 save-maker unpack "/games/My Game/Game.rgss3a" -o extracted
@@ -101,12 +100,10 @@ save-maker import save1.json save/file1_edited.rpgsave
 
 No command deletes the game's original files.
 
-### New window
-⚠️ Experimental: `--native` opens a window without a webview, with a game library, save previews, every editor screen, search with `Ctrl K`, themes and the game tools. The default window is still the one from `--gui`.
+### Window
+It opens under the name Mimic RPG and brings together the game library, save previews, every editor screen, the game tools, and light and dark themes. `Ctrl K` searches screens, heroes, items, switches and variables; `Ctrl O` opens a file.
 
-- Tested by hand only on Linux, with MV saves. On Windows, only the automated tests ran.
-- On Linux it does not need WebKitGTK, but it still needs GTK 3.
-- Japanese names need a Japanese font installed on the system.
+⚠️ Tested by hand only on Linux, with MV saves. On Windows, only the automated tests ran.
 
 ### Tests
 ```sh

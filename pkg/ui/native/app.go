@@ -1,5 +1,5 @@
-// Package native é a janela do Save Maker desenhada pelo próprio MyGo, sem
-// webview. Ainda é experimental.
+// Package native é a janela do Save Maker, desenhada pelo próprio MyGo, sem
+// webview.
 package native
 
 import (
@@ -10,7 +10,6 @@ import (
 	"github.com/BGLuis/save-maker/pkg/gameinfo"
 	"github.com/BGLuis/save-maker/pkg/library"
 	"github.com/BGLuis/save-maker/pkg/save"
-	"github.com/BGLuis/save-maker/pkg/ui/desktop"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -51,7 +50,6 @@ const (
 
 type app struct {
 	lib          *library.Library
-	svc          *desktop.Service
 	settingsPath string
 	settings     settings
 	colors       fade
@@ -64,7 +62,9 @@ type app struct {
 	// message e saveDialog bloqueiam até a resposta: chame fora da thread da janela.
 	message    func(mygo.MessageOptions) (button int, err error)
 	saveDialog func(title, path string) (string, error)
-	// jsonDialog escolhe o JSON a importar; bloqueia como os acima.
+	// fileDialog e jsonDialog escolhem o que abrir e o JSON a importar; bloqueiam
+	// como os acima.
+	fileDialog func() (string, error)
 	jsonDialog func() (string, error)
 
 	job job
@@ -97,7 +97,7 @@ type app struct {
 func newApp(lib *library.Library, settingsPath string) *app {
 	registerFonts()
 	a := &app{
-		lib: lib, svc: desktop.NewService(lib, ""),
+		lib:          lib,
 		settingsPath: settingsPath, settings: loadSettings(settingsPath),
 		openPath: mygo.Shell.OpenPath,
 		message: func(o mygo.MessageOptions) (int, error) {
@@ -107,6 +107,7 @@ func newApp(lib *library.Library, settingsPath string) *app {
 		saveDialog: func(title, path string) (string, error) {
 			return mygo.Dialog.Save(mygo.SaveDialogOptions{Title: title, DefaultPath: path})
 		},
+		fileDialog: pickFile,
 		jsonDialog: pickJSON,
 	}
 	a.quiet = func(fn func()) { a.post(fn) }
@@ -347,6 +348,9 @@ func (a *app) shortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyK) {
 		a.openSearch(c)
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyO) {
+		a.pick(a.fileDialog)
 	}
 	if a.doc == nil {
 		return

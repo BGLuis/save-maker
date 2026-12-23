@@ -450,3 +450,34 @@ func TestGoldButtonsStayInPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestCtrlOPicksAFile(t *testing.T) {
+	path := mvSave(t, true)
+	h := start(t, nil, t.TempDir(), 1440, 900)
+	h.a.fileDialog = func() (string, error) { return path, nil }
+	h.Key(ui.Cmd, ui.KeyO)
+	h.deliver()
+	h.finish()
+	h.Advance(time.Second)
+	if h.a.doc == nil || h.a.doc.f.Path != path {
+		t.Fatalf("o save escolhido não abriu: %q", h.Texts())
+	}
+}
+
+// Um formato sem os dados de RPG não pode oferecer telas que não editam nada.
+func TestTreeOnlySaveHidesRPGScreens(t *testing.T) {
+	data := read(t, "../../godot/testdata/config.cfg")
+	path := filepath.Join(t.TempDir(), "config.cfg")
+	write(t, path, string(data))
+	h := openFile(t, path)
+	h.has("Árvore de dados")
+	for _, label := range []string{"Personagens", "Inventário", "Switches & variáveis"} {
+		if h.HasText(label) {
+			t.Errorf("%q aparece sem ter o que editar", label)
+		}
+	}
+	h.Key(ui.Cmd, ui.Key2)
+	if h.a.screen == charactersView {
+		t.Error("Ctrl+2 abriu uma tela que o save não tem")
+	}
+}

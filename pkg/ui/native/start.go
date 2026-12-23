@@ -29,10 +29,10 @@ func (a *app) startScreen(c *ui.Context, p palette, over bool) {
 					MaxWidth(560).Margin(12, 0, 0, 0).LineHeight(1.43).TextAlign(ui.Center)
 				ui.Row(c).Wrap().Justify(ui.Center).Gap(10).Margin(16, 0, 0, 0).Children(func() {
 					if outlineButton(c, p, "Escolher pasta do jogo", iconFolder).Clicked() {
-						a.pick(a.svc.PickFolder)
+						a.pick(pickFolder)
 					}
 					if outlineButton(c, p, "Escolher arquivo", iconFile).Clicked() {
-						a.pick(a.svc.PickFile)
+						a.pick(a.fileDialog)
 					}
 				})
 				ui.Row(c).Wrap().Justify(ui.Center).Gap(6).Margin(24, 0, 0, 0).Children(func() {

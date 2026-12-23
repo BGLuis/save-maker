@@ -157,12 +157,12 @@ func sortItems(items []Item) []Item {
 // Node é um filho na árvore de dados. ReadOnly marca valores que só podem ser
 // vistos, como os dados que o leitor preserva sem interpretar.
 type Node struct {
-	Key      string `json:"key"`
-	Kind     string `json:"kind"`           // object, array, string, number, bool, null
-	Type     string `json:"type,omitempty"` // tipo gravado no arquivo, quando há
-	Value    string `json:"value"`
-	Children int    `json:"children"`
-	ReadOnly bool   `json:"readOnly"`
+	Key      string
+	Kind     string // object, array, string, number, bool, null
+	Type     string // tipo gravado no arquivo, quando há
+	Value    string
+	Children int
+	ReadOnly bool
 }
 
 // Tree é implementada pelos saves que permitem editar qualquer valor. As chaves

@@ -220,7 +220,7 @@ func (a *app) shelfToolbar(c *ui.Context, p palette, width float32) {
 			a.scanLibrary()
 		}
 		if outlineButton(c, p, "Adicionar jogo", iconPlus).Shrink(0).Clicked() {
-			a.pick(a.svc.PickFolder)
+			a.pick(pickFolder)
 		}
 	}
 	if width >= 820 {

@@ -70,7 +70,7 @@ Apenas uma ferramenta para editar saves quando jogos bugam, que cresceu para as 
 ### Requisitos
 - [Go 1.27+](https://go.dev/dl/)
 - [Task](https://taskfile.dev/) *(opcional)*
-- Para a janela no Linux, GTK 3 e WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` no Debian e Ubuntu). No Windows, o WebView2, que já vem no Windows 11.
+- Para a janela no Linux, GTK 3 (`libgtk-3-0t64` no Debian 13 e no Ubuntu 24.04, `libgtk-3-0` nos anteriores). Nomes em japonês precisam de uma fonte japonesa instalada.
 
 ### Instalação
 ```sh
@@ -89,7 +89,6 @@ task install-desktop  # também cria o menu de botão direito (Linux)
 save-maker                          # terminal (ou janela, fora de um terminal)
 save-maker --gui save/file1.rpgsave # abre um save na janela
 save-maker --tui "/jogos/Meu Jogo"  # mostra as ferramentas para um jogo
-save-maker --native "/jogos/Meu Jogo" # abre a janela nova (experimental)
 
 save-maker info "/jogos/Meu Jogo"
 save-maker unpack "/jogos/Meu Jogo/Game.rgss3a" -o extraido
@@ -102,12 +101,10 @@ save-maker import save1.json save/file1_editado.rpgsave
 
 Nenhum comando apaga os arquivos originais do jogo.
 
-### Janela nova
-⚠️ Experimental: `--native` abre uma janela sem webview, com biblioteca de jogos, prévia dos saves, todas as telas do editor, busca com `Ctrl K`, temas e as ferramentas do jogo. A janela padrão continua sendo a de `--gui`.
+### Janela
+Abre com o nome Mimic RPG e reúne a biblioteca de jogos, a prévia dos saves, todas as telas do editor, as ferramentas do jogo e temas claros e escuros. `Ctrl K` busca telas, heróis, itens, switches e variáveis; `Ctrl O` abre um arquivo.
 
-- Testada à mão só no Linux, com saves do MV. No Windows, só os testes automáticos rodaram.
-- No Linux, dispensa a WebKitGTK, mas ainda precisa da GTK 3.
-- Nomes em japonês precisam de uma fonte japonesa instalada no sistema.
+⚠️ Testada à mão só no Linux, com saves do MV. No Windows, só os testes automáticos rodaram.
 
 ### Testes
 ```sh

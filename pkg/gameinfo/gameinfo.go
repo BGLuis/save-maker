@@ -20,20 +20,20 @@ import (
 
 // Archive é um pacote encontrado no jogo.
 type Archive struct {
-	Path string `json:"path"`
-	Kind string `json:"kind"`
+	Path string
+	Kind string
 }
 
 // Info descreve um jogo.
 type Info struct {
-	Root      string    `json:"root"`
-	Title     string    `json:"title"`
-	Engine    string    `json:"engine"` // vazio se não reconhecido
-	Archives  []Archive `json:"archives"`
-	Encrypted int       `json:"encrypted"` // imagens e áudios cifrados
-	SaveDir   string    `json:"saveDir"`
-	Saves     int       `json:"saves"`
-	Steps     []string  `json:"steps"`
+	Root      string
+	Title     string
+	Engine    string // vazio se não reconhecido
+	Archives  []Archive
+	Encrypted int // imagens e áudios cifrados
+	SaveDir   string
+	Saves     int
+	Steps     []string
 }
 
 // Marcas de cada motor, da mais específica para a mais genérica: arquivos com

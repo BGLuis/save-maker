@@ -12,21 +12,21 @@ import (
 
 // Stat é um atributo de personagem.
 type Stat struct {
-	Key      string `json:"key"`
-	Label    string `json:"label"`
-	Value    int    `json:"value"`
-	ReadOnly bool   `json:"readOnly"`
+	Key      string
+	Label    string
+	Value    int
+	ReadOnly bool
 	// Base é o valor que a classe dá no nível, ao qual um bônus se soma. Só o
 	// MV, o MZ e o VX Ace o informam, e só com o banco do jogo.
-	Base *int `json:"base,omitempty"`
+	Base *int
 }
 
 // Actor é um personagem do save.
 type Actor struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	InParty bool   `json:"inParty"`
-	Stats   []Stat `json:"stats"`
+	ID      string
+	Name    string
+	InParty bool
+	Stats   []Stat
 }
 
 // Stat devolve o valor de um atributo.
@@ -41,25 +41,25 @@ func (a Actor) Stat(key string) (int, bool) {
 
 // Item é uma entrada do inventário.
 type Item struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Quantity int    `json:"quantity"`
+	ID       string
+	Name     string
+	Quantity int
 }
 
 // Switch é um switch global.
 type Switch struct {
-	ID    int    `json:"id"`
-	Name  string `json:"name"`
-	Value bool   `json:"value"`
+	ID    int
+	Name  string
+	Value bool
 }
 
 // Variable é uma variável global. Fixed marca valores compostos, que só podem
 // ser vistos.
 type Variable struct {
-	ID    int    `json:"id"`
-	Name  string `json:"name"`
-	Value string `json:"value"`
-	Fixed bool   `json:"fixed"`
+	ID    int
+	Name  string
+	Value string
+	Fixed bool
 }
 
 // ErrUnsupported indica que o formato não guarda ou não localiza o dado pedido.
@@ -68,7 +68,6 @@ var ErrUnsupported = errors.New("este formato de save não oferece esse dado par
 // Section é uma parte do save que as interfaces mostram em separado.
 type Section string
 
-// Os valores são os mesmos ids das seções da página (dist/app.js).
 const (
 	SectionItems     = Section(gamedb.Items)
 	SectionWeapons   = Section(gamedb.Weapons)

@@ -292,6 +292,14 @@ func (a *app) nodeEntry(query string) []searchEntry {
 	return []searchEntry{e}
 }
 
+func (a *app) clearRecent() {
+	if err := a.lib.ClearRecent(); err != nil {
+		a.notice = "Não consegui limpar os recentes: " + library.Printable(err.Error())
+		return
+	}
+	a.notice = "Lista de recentes limpa. Os saves continuam onde estão."
+}
+
 // actionEntries são as telas e as ações que valem agora, e os saves e jogos já
 // abertos.
 func (a *app) actionEntries(c *ui.Context) []searchEntry {
@@ -330,8 +338,12 @@ func (a *app) actionEntries(c *ui.Context) []searchEntry {
 	if a.screen != startView && a.screen != libraryView {
 		add("Biblioteca", "Ctrl 0", a.home)
 	}
-	add("Escolher pasta do jogo…", "", func() { a.pick(a.svc.PickFolder) })
-	add("Escolher arquivo…", "", func() { a.pick(a.svc.PickFile) })
+	add("Escolher pasta do jogo…", "", func() { a.pick(pickFolder) })
+	add("Escolher arquivo…", "Ctrl O", func() { a.pick(a.fileDialog) })
+	if len(a.lib.Recent) > 0 {
+		add("Limpar recentes", "", a.clearRecent)
+		out[len(out)-1].typedOnly = true
+	}
 
 	current := a.settings.current(c.Theme().Dark).id
 	theme := func(title, id string) {

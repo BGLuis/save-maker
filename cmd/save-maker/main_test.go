@@ -62,21 +62,10 @@ func TestInterfaceChoice(t *testing.T) {
 	}{
 		{nil, true, false}, {nil, false, true}, {[]string{fixture}, false, true}, {[]string{fixture}, true, false},
 		{[]string{"--gui"}, true, true}, {[]string{"--interactive", fixture}, false, false}, {[]string{"gui", fixture}, true, true},
+		{[]string{"--native", fixture}, true, true},
 	} {
 		if o, err := resolveUI(c.args, c.terminal); err != nil || o.gui != c.gui {
 			t.Errorf("%v (terminal %v): %+v %v", c.args, c.terminal, o, err)
-		}
-	}
-}
-
-func TestNativeFlag(t *testing.T) {
-	for _, c := range []struct {
-		args   []string
-		native bool
-	}{{[]string{"--native"}, true}, {[]string{fixture, "--native"}, true}, {[]string{"--gui"}, false}, {nil, false}} {
-		o, err := resolveUI(c.args, true)
-		if err != nil || o.native != c.native || c.native && !o.gui {
-			t.Errorf("%v: %+v %v", c.args, o, err)
 		}
 	}
 }

@@ -260,11 +260,11 @@ func (l *Library) Sorted() []Game {
 
 // Slot é um arquivo de save de um jogo.
 type Slot struct {
-	Path     string    `json:"path"`
-	Filename string    `json:"filename"`
-	Number   int       `json:"number"` // 0 quando o nome não tem número
-	Modified time.Time `json:"modified"`
-	Backup   bool      `json:"backup"` // já editado: existe um .bak
+	Path     string
+	Filename string
+	Number   int // 0 quando o nome não tem número
+	Modified time.Time
+	Backup   bool // já editado: existe um .bak
 }
 
 var slotExtensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3"}

@@ -311,3 +311,19 @@ func TestSearchClicksAndSettles(t *testing.T) {
 	}
 	h.atRest()
 }
+
+func TestSearchClearsRecents(t *testing.T) {
+	path := mvSave(t, true)
+	h := openFile(t, path)
+	if len(h.a.lib.Recent) != 1 {
+		t.Fatalf("recentes: %v", h.a.lib.Recent)
+	}
+	h.searchFor("limpar recentes")
+	h.Key(0, ui.KeyEnter)
+	if len(h.a.lib.Recent) != 0 || len(h.a.lib.Games) != 1 {
+		t.Errorf("só os recentes deveriam sair: %v, %v", h.a.lib.Recent, h.a.lib.Games)
+	}
+	if string(read(t, path)) != mvBody {
+		t.Error("o save não podia ser tocado")
+	}
+}

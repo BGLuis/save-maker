@@ -14,7 +14,6 @@ import (
 	"github.com/BGLuis/save-maker/pkg/library"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/save"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -178,16 +177,6 @@ func (a *app) tools(c *ui.Context, p palette, width float32) {
 			t.run()
 		}
 	})
-}
-
-func pickJSON() (string, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Importar JSON", Filters: []mygo.FileFilter{
-		{Name: "JSON", Extensions: []string{"json"}}, {Name: "Todos os arquivos", Extensions: []string{"*"}},
-	}})
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	return paths[0], nil
 }
 
 // readExport converte o JSON exportado em path nos bytes do save e devolve o

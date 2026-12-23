@@ -16,7 +16,6 @@ import (
 	"github.com/BGLuis/save-maker/pkg/gameinfo"
 	"github.com/BGLuis/save-maker/pkg/library"
 	"github.com/BGLuis/save-maker/pkg/save"
-	"github.com/BGLuis/save-maker/pkg/ui/desktop"
 	"github.com/BGLuis/save-maker/pkg/ui/native"
 	"github.com/BGLuis/save-maker/pkg/ui/tui"
 	"github.com/BGLuis/save-maker/pkg/unpack"
@@ -32,11 +31,10 @@ var (
 const usage = `Save Maker — ferramentas para RPG Maker
 
 Uso:
-  save-maker [--gui | --tui | --native] [save ou pasta do jogo]
+  save-maker [--gui | --tui] [save ou pasta do jogo]
   save-maker <comando> [opções]
 
 Sem opções abre no terminal; fora de um terminal, abre a janela.
---native abre a janela nova, sem webview (experimental).
 
 Comandos:
   info <jogo>                 Mostra motor, empacotamento, criptografia e próximos passos
@@ -121,17 +119,17 @@ func parse(fs *flag.FlagSet, args []string, minArgs, maxArgs int) ([]string, err
 }
 
 type uiOptions struct {
-	gui    bool
-	native bool
-	path   string
+	gui  bool
+	path string
 }
 
 func resolveUI(args []string, terminal bool) (uiOptions, error) {
 	fs := flag.NewFlagSet("save-maker", flag.ContinueOnError)
-	var gui, tui, native bool
+	var gui, tui bool
 	fs.BoolVar(&gui, "gui", false, "")
 	fs.BoolVar(&tui, "tui", false, "")
-	fs.BoolVar(&native, "native", false, "")
+	// Nome da opção enquanto a janela era experimental.
+	fs.BoolVar(&gui, "native", false, "")
 	// Nome da opção na versão em Python, usado pelos atalhos já instalados.
 	fs.BoolVar(&tui, "interactive", false, "")
 	if len(args) > 0 && (args[0] == "gui" || args[0] == "tui") {
@@ -141,7 +139,7 @@ func resolveUI(args []string, terminal bool) (uiOptions, error) {
 	if err != nil {
 		return uiOptions{}, err
 	}
-	o := uiOptions{gui: gui || native || !tui && !terminal, native: native}
+	o := uiOptions{gui: gui || !tui && !terminal}
 	if len(paths) > 0 {
 		o.path = paths[0]
 		if _, err := os.Stat(o.path); err != nil {
@@ -165,11 +163,8 @@ func runUI(args []string) error {
 	if err != nil {
 		return err
 	}
-	if o.native {
-		return native.Run(lib, o.path)
-	}
 	if o.gui {
-		return desktop.Run(lib, o.path)
+		return native.Run(lib, o.path)
 	}
 	return tui.Run(lib, o.path)
 }

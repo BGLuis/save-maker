@@ -222,7 +222,7 @@ func (a *app) open(path string) {
 	}
 	name := library.Printable(filepath.Base(path))
 	go func() {
-		if a.svc.IsGame(path) {
+		if isGame(path) {
 			reply(func() { a.chew(biting) })
 			info, err := gameinfo.Inspect(path)
 			var slots []library.Slot
