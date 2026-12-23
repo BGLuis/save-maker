@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -134,6 +135,56 @@ func TestRepeatedTextIsBounded(t *testing.T) {
 	text := strings.Repeat("a", maxText/n+1000)
 	if _, err := Parse(stream(byte(recArrayOfObject), int32(1), int32(n), byte(recString), int32(2), text, refs)); err == nil {
 		t.Error("a árvore teria mais de 256 MiB de texto")
+	}
+}
+
+// allocated mede a memória pedida por fn, inclusive a que já foi liberada.
+func allocated(fn func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	fn()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// O limite precisa valer antes de copiar as chaves, e não depois.
+func TestRepeatedDictionaryKeysAreBounded(t *testing.T) {
+	const n = 2000
+	parts := []any{
+		classOf(1, "System.Collections.Generic.Dictionary`2[A,B]", "KeyValuePairs"), byte(recArrayOfObject), int32(2), int32(n),
+		classOf(3, "P", "key", "value"), byte(recString), int32(4), strings.Repeat("a", 1<<20), byte(recNull),
+	}
+	for id := range int32(n - 1) {
+		parts = append(parts, byte(recClassWithID), id+5, int32(3), ref(4), byte(recNull))
+	}
+	data := stream(parts...)
+	var err error
+	if used := allocated(func() { _, err = Parse(data) }); err != errTooMuchText || used > 2*maxText {
+		t.Errorf("%d MiB pedidos antes de recusar (%v)", used>>20, err)
+	}
+}
+
+func TestLongPathsAreCutBeforeCopying(t *testing.T) {
+	const n = 2000
+	for _, size := range []int{1, maxLabel - 1, maxLabel, maxLabel + 1, 1 << 20} {
+		name := strings.Repeat("a", size)
+		data := stream(classOf(1, "A", name), classOf(2, "B", "x", "y"), classOf(3, "C", "z"), byte(recNull),
+			byte(recArrayOfObject), int32(4), int32(n), bytes.Repeat(ref(3), n))
+		f, err := Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var nodes []Node
+		if used := allocated(func() { nodes, err = f.Children([]string{name, "y"}) }); err != nil || used > 64<<20 {
+			t.Fatalf("nome de %d bytes: %d MiB pedidos (%v)", size, used>>20, err)
+		}
+		want := "→ " + name + ".x"
+		if len(name+".x") > maxLabel {
+			want = "→ " + (name + ".x")[:maxLabel] + "…"
+		}
+		if nodes[0].Value != want {
+			t.Errorf("nome de %d bytes: %.300q", size, nodes[0].Value)
+		}
 	}
 }
 

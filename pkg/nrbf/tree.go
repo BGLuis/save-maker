@@ -25,6 +25,8 @@ const (
 	maxLabel = 200
 )
 
+var errTooMuchText = errors.New("NRBF: os textos repetidos tornam este save grande demais")
+
 // Node é um filho na árvore, com os mesmos campos de save.Node.
 type Node struct {
 	Key      string
@@ -203,7 +205,9 @@ func (f *File) layout() error {
 		o := queue[0]
 		if o.kind == isClass {
 			f.openList(o)
-			f.openDictionary(o)
+			if err := f.openDictionary(o, maxText-text); err != nil {
+				return err
+			}
 		}
 		if n := o.names(); n != nil {
 			for _, key := range n.keys {
@@ -225,7 +229,7 @@ func (f *File) layout() error {
 			}
 		}
 		if text > maxText {
-			return errors.New("NRBF: os textos repetidos tornam este save grande demais")
+			return errTooMuchText
 		}
 	}
 	return nil
@@ -253,9 +257,10 @@ func (f *File) openList(o *object) {
 	o.adopt(items.obj)
 }
 
-func (f *File) openDictionary(o *object) {
+// openDictionary recusa o arquivo se os nomes das chaves passam de budget bytes.
+func (f *File) openDictionary(o *object, budget int) error {
 	if !strings.HasPrefix(o.class.name, "System.Collections.Generic.Dictionary`2[") {
-		return
+		return nil
 	}
 	pairs, ok := o.member("KeyValuePairs")
 	if !ok {
@@ -263,15 +268,15 @@ func (f *File) openDictionary(o *object) {
 		if _, ok := o.member("HashSize"); ok {
 			o.entries = uniqueNames(nil)
 		}
-		return
+		return nil
 	}
 	if pairs.obj == nil || pairs.obj.kind != isArray || pairs.obj.placed || pairs.obj.lengths != nil || pairs.obj.packed != 0 {
-		return
+		return nil
 	}
 	keys := make([]string, 0, len(pairs.obj.items))
 	for _, p := range pairs.obj.items {
 		if p.kind != isInline || p.obj.placed {
-			return
+			return nil
 		}
 		key, hasKey := p.obj.member("key")
 		_, hasValue := p.obj.member("value")
@@ -279,7 +284,7 @@ func (f *File) openDictionary(o *object) {
 			key = key.obj.items[0]
 		}
 		if !hasKey || !hasValue {
-			return
+			return nil
 		}
 		switch {
 		case key.kind == isPrimitive:
@@ -287,8 +292,11 @@ func (f *File) openDictionary(o *object) {
 			keys = append(keys, text)
 		case key.obj != nil && key.obj.kind == isText:
 			keys = append(keys, f.textOf(key.obj))
+			if budget -= key.obj.end - key.obj.off; budget < 0 {
+				return errTooMuchText
+			}
 		default:
-			return
+			return nil
 		}
 	}
 	for i, p := range pairs.obj.items {
@@ -296,6 +304,7 @@ func (f *File) openDictionary(o *object) {
 	}
 	o.entries = uniqueNames(keys)
 	o.adopt(pairs.obj)
+	return nil
 }
 
 // node descreve a posição i de p. leaf é o valor que uma edição troca.
@@ -337,17 +346,24 @@ func (f *File) node(p *object, i int) (n Node, leaf value) {
 }
 
 func (o *object) path() string {
-	var keys []string
-	for ; o.parent != nil; o = o.parent {
-		keys = append(keys, o.parent.key(o.pos))
-	}
-	if len(keys) == 0 {
+	if o.parent == nil {
 		return "(raiz)"
 	}
-	slices.Reverse(keys)
-	label := strings.Join(keys, ".")
-	if len(label) > maxLabel {
-		label = strings.ToValidUTF8(label[:maxLabel], "") + "…"
+	var chain []*object
+	for ; o.parent != nil; o = o.parent {
+		chain = append(chain, o)
+	}
+	// Os nomes podem ter megabytes, e cada referência ao objeto mostra o caminho.
+	label := ""
+	for i, c := range slices.Backward(chain) {
+		key := c.parent.key(c.pos)
+		label += key[:min(len(key), maxLabel+1)]
+		if i > 0 {
+			label += "."
+		}
+		if len(label) > maxLabel {
+			return strings.ToValidUTF8(label[:maxLabel], "") + "…"
+		}
 	}
 	return label
 }
