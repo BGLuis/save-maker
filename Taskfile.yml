@@ -61,10 +61,29 @@ tasks:
     cmds:
       - ./{{.BIN_DIR}}/{{.BINARY_NAME}}{{exeExt}} {{.CLI_ARGS}}
 
+  run:tui:
+    desc: "Compila e abre no terminal (uso: task run:tui -- <save ou pasta do jogo>)"
+    deps:
+      - build
+    cmds:
+      - ./{{.BIN_DIR}}/{{.BINARY_NAME}}{{exeExt}} --tui {{.CLI_ARGS}}
+
+  run:gui:
+    desc: "Compila e abre a janela (uso: task run:gui -- <save ou pasta do jogo>)"
+    deps:
+      - build
+    cmds:
+      - ./{{.BIN_DIR}}/{{.BINARY_NAME}}{{exeExt}} --gui {{.CLI_ARGS}}
+
   test:
     desc: Executa a suíte de testes Go
     cmds:
       - go test -race ./...
+
+  tidy:
+    desc: Atualiza e limpa as dependências do go.mod e go.sum
+    cmds:
+      - go mod tidy
 
   fmt:
     desc: Formata o código Go
@@ -97,6 +116,32 @@ tasks:
     desc: Remove o comando save-maker e os atalhos de ~/.local/bin
     cmds:
       - for name in {{.BINARY_NAME}} {{.ALIASES}}; do rm -f "{{.LOCAL_BIN}}/$name"; done
+
+  add-alias:
+    desc: "Cria um atalho extra (uso: task add-alias NAME=saves)"
+    requires:
+      vars: [NAME]
+    preconditions:
+      - sh: '[ ! -e "{{.LOCAL_BIN}}/{{.NAME}}" ] || [ "$(readlink "{{.LOCAL_BIN}}/{{.NAME}}")" = "{{.BINARY_NAME}}" ]'
+        msg: "{{.LOCAL_BIN}}/{{.NAME}} já existe e não é um atalho do {{.BINARY_NAME}}"
+    cmds:
+      - mkdir -p "{{.LOCAL_BIN}}"
+      - ln -sf "{{.BINARY_NAME}}" "{{.LOCAL_BIN}}/{{.NAME}}"
+
+  remove-alias:
+    desc: "Remove um atalho (uso: task remove-alias NAME=saves)"
+    requires:
+      vars: [NAME]
+    preconditions:
+      - sh: '[ "$(readlink "{{.LOCAL_BIN}}/{{.NAME}}")" = "{{.BINARY_NAME}}" ]'
+        msg: "{{.LOCAL_BIN}}/{{.NAME}} não é um atalho do {{.BINARY_NAME}}"
+    cmds:
+      - rm -f "{{.LOCAL_BIN}}/{{.NAME}}"
+
+  list-aliases:
+    desc: Lista os atalhos instalados
+    cmds:
+      - find "{{.LOCAL_BIN}}" -maxdepth 1 -lname "{{.BINARY_NAME}}" -printf '%f\n' | sort
 
   install-desktop:
     desc: Instala o atalho de aplicativo e os menus de botão direito (Linux)
