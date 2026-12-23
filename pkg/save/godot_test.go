@@ -153,11 +153,10 @@ func TestGodotDoesNotTakeOtherFiles(t *testing.T) {
 		}
 	}
 	for name, data := range map[string]string{
-		"gamemaker.ini": "[save]\r\nouro=\"150.000000\"\r\nnome=\"Ana\"\r\n",
-		"Game.ini":      "[Game]\nLibrary=System\\RGSS301.dll\nTitle=Jogo\n",
-		"texto.txt":     "2 + 2 = 4\n",
-		"marca.txt":     "GDECo resto não é um arquivo cifrado, só começa com as mesmas letras",
-		"zeros.dat":     strings.Repeat("\x00", 64),
+		"Game.ini":  "[Game]\nLibrary=System\\RGSS301.dll\nTitle=Jogo\n",
+		"texto.txt": "2 + 2 = 4\n",
+		"marca.txt": "GDECo resto não é um arquivo cifrado, só começa com as mesmas letras",
+		"zeros.dat": strings.Repeat("\x00", 64),
 	} {
 		if d, err := Decode(name, []byte(data), db); err == nil {
 			t.Errorf("%s abriu como %s", name, d.Engine())

@@ -82,6 +82,7 @@ type container struct {
 	outer  string // none ou a primeira camada
 	inner  []string
 	indent bool
+	nuls   int   // bytes nulos no fim do JSON, que o buffer_save do GameMaker deixa
 	pack   *pack // ZIP ou TAR que guarda o arquivo com essas camadas
 }
 
@@ -252,7 +253,9 @@ func decodeJSON(data []byte) (v any, box container, err error) {
 }
 
 func parseJSON(data []byte, box container) (any, container, bool) {
-	text := bytes.TrimSpace(data)
+	text := bytes.TrimRight(data, "\x00")
+	box.nuls = len(data) - len(text)
+	text = bytes.TrimSpace(text)
 	v, err := ojson.Parse(text)
 	if err != nil || !isContainerNode(v) {
 		return nil, box, false
@@ -270,10 +273,11 @@ func isContainerNode(v any) bool {
 }
 
 func (c container) encode(root any) []byte {
+	text := ojson.Marshal
 	if c.indent {
-		return c.wrap(ojson.MarshalIndent(root))
+		text = ojson.MarshalIndent
 	}
-	return c.wrap(ojson.Marshal(root))
+	return c.wrap(append(text(root), make([]byte, c.nuls)...))
 }
 
 func (c container) wrap(data []byte) []byte {

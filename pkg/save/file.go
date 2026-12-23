@@ -18,7 +18,7 @@ import (
 )
 
 // Extensions são as extensões de save reconhecidas.
-var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg"}
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg", ".ini"}
 
 const maxUndo = 30
 
@@ -109,6 +109,9 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		if doc, docErr = openGodot(data, box); !errors.Is(docErr, godot.ErrNotGodot) {
 			return true
 		}
+		if doc, docErr = openINI(data, box); docErr == nil {
+			return true
+		}
 		ok := false
 		if in == nil {
 			doc, ok, docErr = openArchive(data, box, budget, db)
@@ -128,6 +131,8 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		return nil, wolf.ErrNotSave
 	case err == errNotJSON && ext == ".es3":
 		return nil, errES3Encrypted
+	case err == errNotJSON && ext == ".ini":
+		return nil, errNotINI
 	}
 	return nil, err
 }

@@ -17,6 +17,10 @@ import (
 // blankAfterSection é o que o ConfigFile grava depois do nome de cada seção.
 var blankAfterSection = regexp.MustCompile(`\]\r?\n\r?\n`)
 
+// commonValue casa com os valores que qualquer INI pode ter: lógicos, números e
+// textos de uma linha sem aspas escapadas.
+var commonValue = regexp.MustCompile(`^(true|false|-?[0-9]|"([^"\\\n]|\\[^"\n])*")`)
+
 // parseConfig é mais rígido que o Godot, que ignora o que não entende e junta
 // linhas em uma chave só: aqui isso indica um arquivo de outro programa.
 func (f *File) parseConfig() error {
@@ -24,7 +28,7 @@ func (f *File) parseConfig() error {
 		return ErrNotGodot
 	}
 	var values []node
-	entries, err := ini.Parse(f.data, func(start int) (int, error) {
+	entries, err := ini.Parse(f.data, ";", func(start int) (int, error) {
 		p := textParser{f: f, pos: start}
 		v, err := p.value(0)
 		values = append(values, v)
@@ -37,13 +41,13 @@ func (f *File) parseConfig() error {
 		return errors.New("nenhuma chave")
 	}
 
-	// Um INI só com textos entre aspas também é o que outros motores gravam, como
-	// o GameMaker. Sem outro sinal do Godot, não dá para dizer de quem é.
+	// Um INI só com textos, números e lógicos pode ser de qualquer programa. Sem
+	// outro sinal do Godot, não dá para dizer de quem é.
 	signs, gap := false, 0
 	type id struct{ section, key string }
 	sections, keys := map[string]int{}, map[id]int{}
 	for i, e := range entries {
-		signs = signs || e.Section == "" || values[i].kind != kString || blankAfterSection.Match(f.data[gap:e.Start])
+		signs = signs || e.Section == "" || !commonValue.Match(f.data[e.Start:]) || blankAfterSection.Match(f.data[gap:e.Start])
 		gap = e.End
 
 		key, err := configKey(e.Key)
