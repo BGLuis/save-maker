@@ -1,0 +1,62 @@
+{
+	"gold" : {
+		"__type" : "int",
+		"value" : 250
+	},
+	"volume" : {
+		"__type" : "float",
+		"value" : 0.75
+	},
+	"alive" : {
+		"__type" : "bool",
+		"value" : true
+	},
+	"playerName" : {
+		"__type" : "string",
+		"value" : "Ana \"Lua\" \/ 日本"
+	},
+	"quest" : {
+		"__type" : "string",
+		"value" : null
+	},
+	"position" : {
+		"__type" : "UnityEngine.Vector3,UnityEngine.CoreModule",
+		"value" : {
+			"x" : 1.5,
+			"y" : -2,
+			"z" : 1E-05
+		}
+	},
+	"levels" : {
+		"__type" : "System.Int32[],mscorlib",
+		"value" : [1,2,3]
+	},
+	"stock" : {
+		"__type" : "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Int32, mscorlib]],mscorlib",
+		"value" : {
+			"potion":3,
+			"key":1
+		}
+	},
+	"rooms" : {
+		"__type" : "System.Collections.Generic.Dictionary`2[[System.Int32, mscorlib],[System.Int32, mscorlib]],mscorlib",
+		"value" : {
+			1:10,
+			2:20
+		}
+	},
+	"hero" : {
+		"__type" : "Hero,Assembly-CSharp",
+		"value" : {
+			"hp" : 42,
+			"weapon" : {
+				"__type" : "Sword,Assembly-CSharp",
+				"damage" : 7
+			},
+			"extra" : {
+				"__type" : "int",
+				"value" : 5
+			}
+		}
+	}
+}

@@ -37,7 +37,7 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 | **`info`** | Identifica o motor, o empacotamento e a criptografia, e sugere o próximo passo. |
 | **`unpack`** | Extrai `.rgssad` (XP), `.rgss2a` (VX), `.rgss3a` (VX Ace), `.wolf` (Wolf RPG) e jogos em um único `.exe` do **Enigma Virtual Box**, restaurando também o executável original. |
 | **`decrypt` / `encrypt`** | Decifra e cifra imagens e áudios do MV (`.rpgmvp`, `.rpgmvm`, `.rpgmvo`) e do MZ (`.png_`, `.m4a_`, `.ogg_`). A chave vem do `System.json` ou é deduzida de uma imagem. |
-| **`export` / `import`** | Converte saves em JSON legível e, no MV/MZ, de volta. |
+| **`export` / `import`** | Converte saves em JSON legível e, no MV/MZ e no Easy Save 3, de volta. |
 
 ### 🎮 Saves suportados
 
@@ -49,6 +49,7 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 | **RPG Maker 2000 / 2003** | `.lsd` | ⚠️ Testado com um save gerado pelo [liblcf](https://github.com/EasyRPG/liblcf). |
 | **JSON genérico** | `.json`, `.sav`, `.dat`, `.txt` | ✅ JSON puro, gzip, zlib, LZString ou base64, em até 4 camadas. |
 | **Wolf RPG Editor** | `.sav` | ⚠️ Experimental. Os campos são localizados pelos nomes que o autor do jogo deu às tabelas. Se o pareamento de nomes errar, crie `wolf_name_map.json` na pasta do save (ex.: `{"7": 2, "8": 3, "9": 4}`, tipo do save → tipo do DataBase). |
+| **Unity (Easy Save 3)** | `.es3` ou outra | ⚠️ Experimental, testado só com saves sintéticos. Sem senha, puro ou em gzip; edita os valores pela árvore de dados e o ouro quando ele está na raiz. |
 
 Saves de qualquer um desses motores também abrem quando estão dentro de gzip, zlib ou base64 (ex.: um `.rvdata2` em gzip) e são gravados de volta do mesmo jeito.
 

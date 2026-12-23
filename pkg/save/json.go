@@ -163,7 +163,8 @@ func sortItems(items []Item) []Item {
 // vistos, como os dados que o leitor preserva sem interpretar.
 type Node struct {
 	Key      string `json:"key"`
-	Kind     string `json:"kind"` // object, array, string, number, bool, null
+	Kind     string `json:"kind"`           // object, array, string, number, bool, null
+	Type     string `json:"type,omitempty"` // tipo gravado no arquivo, quando há
 	Value    string `json:"value"`
 	Children int    `json:"children"`
 	ReadOnly bool   `json:"readOnly"`

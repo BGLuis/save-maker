@@ -38,6 +38,7 @@ const (
 // Sem nenhum dos dois, é só informativa.
 type row struct {
 	name, value string
+	note        string // complemento do nome, fora da busca
 	header      bool
 	edit        func(input string) error
 	act         func(m *Model) tea.Cmd
@@ -325,7 +326,7 @@ func (m *Model) treeRows(tree save.Tree) []row {
 	}
 	for _, n := range nodes {
 		path := append(slices.Clone(m.path), n.Key)
-		r := row{name: n.Key, value: n.Value}
+		r := row{name: n.Key, note: n.Type, value: n.Value}
 		switch {
 		case n.Kind == "object" || n.Kind == "array":
 			unit := "campos"
@@ -840,7 +841,11 @@ func (m *Model) renderRow(r row, current bool) string {
 	}
 	nameWidth := max(20, m.width*3/5)
 	valueWidth := max(8, m.width-nameWidth-4)
-	name := fit(r.name, nameWidth)
+	name := r.name
+	if r.note != "" {
+		name += "  (" + r.note + ")"
+	}
+	name = fit(name, nameWidth)
 	name += strings.Repeat(" ", max(0, nameWidth-lipgloss.Width(name)))
 	if current && m.mode == inputEdit {
 		m.input.Width = valueWidth - 2
