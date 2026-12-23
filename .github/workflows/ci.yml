@@ -37,7 +37,19 @@ jobs:
 
       # O -race precisa de CGO; o binário distribuído continua sem CGO (abaixo).
       - name: go test
-        run: go test -race ./...
+        shell: bash
+        run: go list ./... | grep -v '/pkg/ui/native$' | xargs go test -race
+
+      # Os testes da janela não podem usar t.Parallel e, num processo só, levariam
+      # quase 5 minutos usando um núcleo.
+      - name: go test (janela nativa)
+        shell: bash
+        working-directory: pkg/ui/native
+        run: |
+          bin="$RUNNER_TEMP/native.test"
+          go test -race -c -o "$bin" .
+          "$bin" -test.list . | grep '^Test' |
+            xargs -P 4 -I {} "$bin" -test.timeout 5m -test.run '^{}$'
 
       - name: build linux e windows
         env:
