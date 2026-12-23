@@ -11,12 +11,13 @@ import (
 
 	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/godot"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 )
 
 // Extensions são as extensões de save reconhecidas.
-var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".json", ".dat", ".txt"}
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".json", ".dat", ".txt", ".cfg", ".save"}
 
 const maxUndo = 30
 
@@ -86,11 +87,12 @@ func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
 		if doc, docErr = openWolf(data, box, db); !errors.Is(docErr, wolf.ErrNotSave) {
 			return true
 		}
-		v, box, ok := parseJSON(data, box)
-		if ok {
+		if v, box, ok := parseJSON(data, box); ok {
 			doc, docErr = bindJSON(v, box, "", db)
+			return true
 		}
-		return ok
+		doc, docErr = openGodot(data, box)
+		return !errors.Is(docErr, godot.ErrNotGodot)
 	})
 	switch {
 	case err == nil:
