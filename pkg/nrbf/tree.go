@@ -273,7 +273,9 @@ func (f *File) openDictionary(o *object, budget int) error {
 	if pairs.obj == nil || pairs.obj.kind != isArray || pairs.obj.placed || pairs.obj.lengths != nil || pairs.obj.packed != 0 {
 		return nil
 	}
-	keys := make([]string, 0, len(pairs.obj.items))
+	// As chaves só são copiadas depois que todas foram aceitas: um arquivo pode ter
+	// milhares de dicionários que falham no último par.
+	found := make([]value, 0, len(pairs.obj.items))
 	for _, p := range pairs.obj.items {
 		if p.kind != isInline || p.obj.placed {
 			return nil
@@ -286,17 +288,23 @@ func (f *File) openDictionary(o *object, budget int) error {
 		if !hasKey || !hasValue {
 			return nil
 		}
-		switch {
-		case key.kind == isPrimitive:
-			_, text, _, _ := key.prim.show(f.data, key.off)
-			keys = append(keys, text)
-		case key.obj != nil && key.obj.kind == isText:
-			keys = append(keys, f.textOf(key.obj))
-			if budget -= key.obj.end - key.obj.off; budget < 0 {
-				return errTooMuchText
-			}
-		default:
+		if key.kind != isPrimitive && (key.obj == nil || key.obj.kind != isText) {
 			return nil
+		}
+		if key.obj != nil {
+			budget -= key.obj.end - key.obj.off
+		}
+		found = append(found, key)
+	}
+	if budget < 0 {
+		return errTooMuchText
+	}
+	keys := make([]string, len(found))
+	for i, key := range found {
+		if key.kind == isPrimitive {
+			_, keys[i], _, _ = key.prim.show(f.data, key.off)
+		} else {
+			keys[i] = f.textOf(key.obj)
 		}
 	}
 	for i, p := range pairs.obj.items {

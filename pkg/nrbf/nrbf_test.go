@@ -164,6 +164,50 @@ func TestRepeatedDictionaryKeysAreBounded(t *testing.T) {
 	}
 }
 
+// Um dicionário que não pode ser aberto como tal não pode custar a cópia das chaves.
+func TestAbandonedDictionariesCopyNothing(t *testing.T) {
+	const dicts, pairs = 4, 50
+	id := int32(4)
+	parts := []any{byte(recArrayOfObject), int32(1), int32(dicts + 1), byte(recString), int32(2), strings.Repeat("a", 1<<20)}
+	for d := range int32(dicts) {
+		dict, array := id+1, id+2
+		if id += 2; d == 0 {
+			parts = append(parts, classOf(3, "System.Collections.Generic.Dictionary`2[A,B]", "KeyValuePairs"))
+		} else {
+			parts = append(parts, byte(recClassWithID), dict, int32(3))
+		}
+		parts = append(parts, byte(recArrayOfObject), array, int32(pairs))
+		for p := range pairs {
+			key := ref(2)
+			if p == pairs-1 {
+				key = []byte{recNull}
+			}
+			if d == 0 && p == 0 {
+				parts = append(parts, classOf(4, "P", "key", "value"), key, byte(recNull))
+				continue
+			}
+			id++
+			parts = append(parts, byte(recClassWithID), id, int32(4), key, byte(recNull))
+		}
+	}
+	data := stream(parts...)
+	var f *File
+	var err error
+	if used := allocated(func() { f, err = Parse(data) }); err != nil || used > 64<<20 {
+		t.Fatalf("%d MiB pedidos (%v)", used>>20, err)
+	}
+	if n, err := f.Children([]string{"1"}); err != nil || len(n) != 1 || n[0].Key != "KeyValuePairs" {
+		t.Errorf("o dicionário deveria aparecer como objeto comum: %+v (%v)", n, err)
+	}
+}
+
+func TestTooManyValuesAreRefused(t *testing.T) {
+	refs := bytes.Repeat(ref(1), maxValues+1)
+	if _, err := Parse(stream(byte(recArrayOfObject), int32(1), int32(maxValues+1), refs)); err != errTooMany {
+		t.Error(err)
+	}
+}
+
 func TestLongPathsAreCutBeforeCopying(t *testing.T) {
 	const n = 2000
 	for _, size := range []int{1, maxLabel - 1, maxLabel, maxLabel + 1, 1 << 20} {

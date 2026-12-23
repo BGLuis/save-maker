@@ -58,6 +58,9 @@ const (
 	// maxNulls limita os nulos vindos dos registros que valem por vários: 5 bytes
 	// podem declarar dois bilhões deles.
 	maxNulls = 1 << 20
+	// maxValues limita a memória: um objeto ocupa 10 bytes no arquivo e centenas
+	// deles depois de lido, e um arquivo comprimido pode ter milhões.
+	maxValues = 4 << 20
 )
 
 type valueKind uint8
@@ -141,13 +144,17 @@ func HasHeader(data []byte) bool {
 	}
 }
 
-var errTruncated = errors.New("NRBF: arquivo truncado ou com tamanho inválido")
+var (
+	errTruncated = errors.New("NRBF: arquivo truncado ou com tamanho inválido")
+	errTooMany   = fmt.Errorf("NRBF: o save tem mais de %d valores", maxValues)
+)
 
 type reader struct {
 	data  []byte
 	pos   int
 	msg   *message
 	nulls int
+	seen  int // valores lidos
 	depth int
 }
 
@@ -424,6 +431,9 @@ func (r *reader) member(bin byte) (member, error) {
 // fill lê os n valores de o.
 func (r *reader) fill(o *object, n int, typeOf func(i int) member) error {
 	for len(o.items) < n {
+		if r.seen++; r.seen > maxValues {
+			return errTooMany
+		}
 		if m := typeOf(len(o.items)); m.bin == binPrimitive {
 			v, err := r.primitive(m.prim)
 			if err != nil {
@@ -565,7 +575,7 @@ func Parse(data []byte) (*File, error) {
 	for len(f.messages) == 0 || HasHeader(data[r.pos:]) {
 		m, err := r.message()
 		if err != nil {
-			if len(f.messages) > 0 {
+			if len(f.messages) > 0 && err != errTooMany {
 				break
 			}
 			return nil, err
