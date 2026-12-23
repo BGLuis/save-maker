@@ -38,6 +38,7 @@ const (
 // Sem nenhum dos dois, é só informativa.
 type row struct {
 	name, value string
+	note        string // complemento do nome, fora da busca
 	header      bool
 	edit        func(input string) error
 	act         func(m *Model) tea.Cmd
@@ -51,9 +52,15 @@ const (
 	tabParty
 	tabSwitches
 	tabVariables
+	tabTree
 )
 
-var tabNames = []string{"Geral", "Itens", "Armas", "Armaduras", "Grupo", "Switches", "Variáveis"}
+var tabNames = []string{"Geral", "Itens", "Armas", "Armaduras", "Grupo", "Switches", "Variáveis", "Árvore de dados"}
+
+var tabSections = map[int]save.Section{
+	tabItems: save.SectionItems, tabWeapons: save.SectionWeapons, tabArmors: save.SectionArmors,
+	tabParty: save.SectionParty, tabSwitches: save.SectionSwitches, tabVariables: save.SectionVariables,
+}
 
 type inputMode int
 
@@ -73,7 +80,8 @@ type Model struct {
 	file          *save.File
 
 	tab     int
-	catalog bool // mostra também os itens que o save não tem
+	catalog bool     // mostra também os itens que o save não tem
+	path    []string // nó aberto na árvore de dados
 	rows    []row
 	visible []int
 	cursor  int
@@ -143,7 +151,7 @@ func (m *Model) open(path string) {
 		m.fail(err)
 		return
 	}
-	m.file, m.tab = f, tabGeneral
+	m.file, m.tab, m.path = f, tabGeneral, nil
 	m.goTo(screenEditor)
 	m.say("%s aberto", filepath.Base(path))
 	if err := m.lib.Opened(f.Path, f.Doc.Engine(), f.DB.Title, f.DB.Dir); err != nil {
@@ -280,8 +288,84 @@ func (m *Model) quickRow(label string, run func() error) row {
 	}}
 }
 
+// tabs lista as abas que têm dados no save aberto.
+func (m *Model) tabs() []int {
+	missing := m.file.Doc.Missing()
+	_, hasTree := m.file.Doc.(save.Tree)
+	var out []int
+	for i := range tabNames {
+		if slices.Contains(missing, tabSections[i]) || i == tabTree && !hasTree {
+			continue
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+func (m *Model) turnTab(step int) {
+	tabs := m.tabs()
+	m.tab = tabs[(slices.Index(tabs, m.tab)+step+len(tabs))%len(tabs)]
+	m.goTo(screenEditor)
+}
+
+// treeRows lista só o nível aberto, para que um save com milhares de campos não
+// seja montado inteiro a cada tecla.
+func (m *Model) treeRows(tree save.Tree) []row {
+	nodes, err := tree.Children(m.path)
+	for err != nil && len(m.path) > 0 {
+		// Desfazer pode ter removido o nó aberto.
+		m.path = m.path[:len(m.path)-1]
+		nodes, err = tree.Children(m.path)
+	}
+	if err != nil {
+		return []row{{name: err.Error()}}
+	}
+	var rows []row
+	if len(m.path) > 0 {
+		rows = append(rows, row{name: strings.Join(m.path, " › "), header: true})
+	}
+	for _, n := range nodes {
+		path := append(slices.Clone(m.path), n.Key)
+		r := row{name: n.Key, note: n.Type, value: n.Value}
+		switch {
+		case n.Kind == "object" || n.Kind == "array":
+			unit := "campos"
+			if n.Kind == "array" {
+				unit = "posições"
+			}
+			r.value = fmt.Sprintf("%d %s ›", n.Children, unit)
+			r.act = func(m *Model) tea.Cmd {
+				m.path = path
+				m.goTo(screenEditor)
+				return nil
+			}
+		case !n.ReadOnly:
+			r.edit = func(input string) error {
+				return m.file.Edit(func(save.Document) error { return tree.SetNode(path, input) })
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+func (m *Model) insideNode() bool {
+	return m.screen == screenEditor && m.tab == tabTree && len(m.path) > 0
+}
+
+// leaveNode volta ao nível de cima da árvore, com o cursor no nó que estava
+// aberto.
+func (m *Model) leaveNode() {
+	last := len(m.path) - 1
+	key := m.path[last]
+	m.path = m.path[:last]
+	m.goTo(screenEditor)
+	m.cursor = max(m.cursor, slices.IndexFunc(m.rows, func(r row) bool { return !r.header && r.name == key }))
+}
+
 func (m *Model) editorRows() []row {
 	f := m.file
+	missing := f.Doc.Missing()
 	var rows []row
 	switch m.tab {
 	case tabGeneral:
@@ -294,22 +378,32 @@ func (m *Model) editorRows() []row {
 		if !f.DB.Loaded() {
 			dbDir = "não encontrado"
 		}
+		if clock != "" || steps > 0 {
+			rows = append(rows,
+				row{name: "Tempo de jogo", value: cmp.Or(clock, "—")},
+				row{name: "Passos", value: strconv.Itoa(steps)})
+		}
 		rows = append(rows,
-			row{name: "Tempo de jogo", value: cmp.Or(clock, "—")},
-			row{name: "Passos", value: strconv.Itoa(steps)},
 			row{name: "Motor", value: f.Doc.Engine()},
 			row{name: "Formato", value: f.Doc.Container()},
-			row{name: "Banco de dados do jogo", value: dbDir},
-			row{name: "Ações rápidas", header: true})
-		for _, q := range save.QuickLabels {
-			rows = append(rows, m.quickRow(q.Label, func() error { return f.Quick(q.Action) }))
+			row{name: "Banco de dados do jogo", value: dbDir})
+		var quick []row
+		if !slices.Contains(missing, save.SectionParty) {
+			for _, q := range save.QuickLabels {
+				quick = append(quick, m.quickRow(q.Label, func() error { return f.Quick(q.Action) }))
+			}
 		}
 		for _, k := range []struct {
 			kind  gamedb.Kind
 			label string
 			qty   int
 		}{{gamedb.Items, "Todos os itens × 99", 99}, {gamedb.Weapons, "Todas as armas × 1", 1}, {gamedb.Armors, "Todas as armaduras × 1", 1}} {
-			rows = append(rows, m.quickRow(k.label, func() error { _, err := f.UnlockAll(k.kind, k.qty); return err }))
+			if !slices.Contains(missing, save.Section(k.kind)) {
+				quick = append(quick, m.quickRow(k.label, func() error { _, err := f.UnlockAll(k.kind, k.qty); return err }))
+			}
+		}
+		if len(quick) > 0 {
+			rows = append(append(rows, row{name: "Ações rápidas", header: true}), quick...)
 		}
 	case tabItems, tabWeapons, tabArmors:
 		kind := gamedb.Kinds[m.tab-tabItems]
@@ -355,6 +449,10 @@ func (m *Model) editorRows() []row {
 				}
 			}
 			rows = append(rows, r)
+		}
+	case tabTree:
+		if tree, ok := f.Doc.(save.Tree); ok {
+			rows = m.treeRows(tree)
 		}
 	}
 	return rows
@@ -495,6 +593,10 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 		if m.screen == screenHome {
 			return tea.Quit
 		}
+		if m.insideNode() {
+			m.leaveNode()
+			return nil
+		}
 		return m.guard(func(m *Model) tea.Cmd { m.status = ""; m.home(); return nil })
 	case "up", "k":
 		m.move(-1)
@@ -515,7 +617,15 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 		switch {
 		case r == nil:
 		case r.edit != nil:
-			return m.ask(inputEdit, r.value)
+			cmd := m.ask(inputEdit, r.value)
+			if m.input.Value() != r.value {
+				// O campo tem uma linha só e tamanho limitado: confirmar gravaria o
+				// texto já alterado por ele.
+				m.mode = inputNone
+				m.fail(errors.New("este texto tem quebras de linha ou é longo demais para editar no terminal"))
+				return nil
+			}
+			return cmd
 		case r.act != nil:
 			return r.act(m)
 		}
@@ -530,11 +640,9 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 func (m *Model) editorKey(key string) {
 	switch key {
 	case "tab", "right", "l":
-		m.tab = (m.tab + 1) % len(tabNames)
-		m.goTo(screenEditor)
+		m.turnTab(1)
 	case "shift+tab", "left", "h":
-		m.tab = (m.tab + len(tabNames) - 1) % len(tabNames)
-		m.goTo(screenEditor)
+		m.turnTab(-1)
 	case "a":
 		if m.tab >= tabItems && m.tab <= tabArmors {
 			m.catalog = !m.catalog
@@ -630,13 +738,13 @@ func (m *Model) View() string {
 	var b strings.Builder
 	b.WriteString(theme.StyleAccent.Render("Save Maker") + "  " + theme.StyleHeader.Render(fit(m.title(), m.width-len("Save Maker  "))) + "\n")
 	if m.screen == screenEditor {
-		tabs := slices.Clone(tabNames)
-		for i, t := range tabs {
+		var tabs []string
+		for _, i := range m.tabs() {
+			style := theme.StyleMuted
 			if i == m.tab {
-				tabs[i] = tabOn.Render(t)
-			} else {
-				tabs[i] = theme.StyleMuted.Render(t)
+				style = tabOn
 			}
+			tabs = append(tabs, style.Render(tabNames[i]))
 		}
 		b.WriteString(strings.Join(tabs, "  "))
 	}
@@ -692,6 +800,9 @@ func (m *Model) help() string {
 		if m.tab >= tabItems && m.tab <= tabArmors {
 			help = "a mostra o catálogo do jogo · " + help
 		}
+		if m.insideNode() {
+			help = strings.Replace(help, "Esc volta", "Esc sobe um nível", 1)
+		}
 		return help
 	case screenGame:
 		return "Enter executa · Esc volta · q sai"
@@ -708,6 +819,10 @@ func fit(s string, width int) string {
 	}, s)
 	if lipgloss.Width(s) <= width {
 		return s
+	}
+	// Textos de milhares de caracteres travariam o corte de um em um.
+	if r, limit := []rune(s), 4*max(0, width); len(r) > limit {
+		s = string(r[:limit])
 	}
 	for lipgloss.Width(s) > width-1 && s != "" {
 		r := []rune(s)
@@ -726,7 +841,11 @@ func (m *Model) renderRow(r row, current bool) string {
 	}
 	nameWidth := max(20, m.width*3/5)
 	valueWidth := max(8, m.width-nameWidth-4)
-	name := fit(r.name, nameWidth)
+	name := r.name
+	if r.note != "" {
+		name += "  (" + r.note + ")"
+	}
+	name = fit(name, nameWidth)
 	name += strings.Repeat(" ", max(0, nameWidth-lipgloss.Width(name)))
 	if current && m.mode == inputEdit {
 		m.input.Width = valueWidth - 2

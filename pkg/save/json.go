@@ -22,7 +22,7 @@ type jsonDoc struct {
 }
 
 func (d *jsonDoc) Engine() string            { return d.engine }
-func (d *jsonDoc) Container() string         { return d.box.String() }
+func (d *jsonDoc) Container() string         { return d.box.describeJSON() }
 func (d *jsonDoc) Bytes() ([]byte, error)    { return d.box.encode(d.file), nil }
 func (d *jsonDoc) snapshot() ([]byte, error) { return ojson.Marshal(d.file), nil }
 
@@ -52,11 +52,7 @@ func (d *jsonDoc) bind(v any) error {
 	return nil
 }
 
-func openJSON(data []byte, engine string, db *gamedb.DB) (Document, error) {
-	v, box, err := decodeJSON(data)
-	if err != nil {
-		return nil, err
-	}
+func bindJSON(v any, box container, engine string, db *gamedb.DB) (Document, error) {
 	d := &jsonDoc{db: db, engine: engine, box: box}
 	if err := d.bind(v); err != nil {
 		return nil, err
@@ -155,15 +151,20 @@ func sortItems(items []Item) []Item {
 	return items
 }
 
-// Node é um filho na árvore de dados.
+// Node é um filho na árvore de dados. ReadOnly marca valores que só podem ser
+// vistos, como os dados que o leitor preserva sem interpretar.
 type Node struct {
 	Key      string `json:"key"`
-	Kind     string `json:"kind"` // object, array, string, number, bool, null
+	Kind     string `json:"kind"`           // object, array, string, number, bool, null
+	Type     string `json:"type,omitempty"` // tipo gravado no arquivo, quando há
 	Value    string `json:"value"`
 	Children int    `json:"children"`
+	ReadOnly bool   `json:"readOnly"`
 }
 
-// Tree é implementada pelos saves em JSON, que permitem editar qualquer valor.
+// Tree é implementada pelos saves que permitem editar qualquer valor. As chaves
+// de um mesmo nível são únicas, porque é por elas que o caminho acha o nó, e
+// SetNode recusa os nós ReadOnly.
 type Tree interface {
 	Children(path []string) ([]Node, error)
 	SetNode(path []string, value string) error

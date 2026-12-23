@@ -76,7 +76,8 @@ func findItem(items []Item, id string) (Item, bool) {
 func TestUntouchedSaveIsByteIdentical(t *testing.T) {
 	for _, src := range []string{
 		fixtures + "file2.rpgsave", fixtures + "sample.rvdata2", fixtures + "sample.rvdata",
-		fixtures + "sample.rxdata", "testdata/Save01.lsd",
+		fixtures + "sample.rxdata", "testdata/Save01.lsd", "testdata/easysave.es3", iniSample, nrbfSample, ue4Sample, ue5Sample,
+		godotData + "config.cfg", godotData + "dicionario.save", godotData + "objetos.sav", godotData + "sequencia.dat",
 	} {
 		raw, err := os.ReadFile(src)
 		if err != nil {
@@ -208,8 +209,10 @@ func TestVariableKeepsItsType(t *testing.T) {
 }
 
 func TestContainersRoundTrip(t *testing.T) {
-	text := `{"party":{"_gold":7,"n":"ação 剣"}}`
-	for _, name := range []string{"none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8", "none+lzstring", "zlib+lzstring", "none+base64"} {
+	// Os "?" viram "/" no base64 e "_" no base64url, o que diferencia os dois.
+	text := `{"party":{"_gold":7,"n":"ação 剣  ???"}}`
+	for _, name := range []string{"none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8", "none+lzstring", "zlib+lzstring", "none+base64",
+		"zstd", "lz4", "bzip2", "xz", "lzma", "brotli", "none+base64url", "none+base64url-nopad", "zstd+base64url", "none+base64url+brotli"} {
 		raw, err := Import([]byte(text), name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -222,6 +225,135 @@ func TestContainersRoundTrip(t *testing.T) {
 		if got := (container{outer: "none"}).encode(v); string(got) != text {
 			t.Errorf("%s: %s", name, got)
 		}
+		doc, err := Decode("a.json", raw, &gamedb.DB{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := doc.SetGold(54321); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if raw, err = doc.Bytes(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		doc, err = Decode("a.json", raw, &gamedb.DB{})
+		if err != nil || doc.Container() != name {
+			t.Errorf("%s: após editar, %v", name, err)
+			continue
+		}
+		if n, _ := doc.Gold(); n != 54321 {
+			t.Errorf("%s: ouro %d após editar", name, n)
+		}
+	}
+}
+
+func wrapIn(t *testing.T, name string, data []byte) []byte {
+	t.Helper()
+	box, err := parseContainer(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box.wrap(data)
+}
+
+// O jogo só relê o save se ele voltar com as mesmas camadas, na mesma ordem.
+func TestContainerLayersSurviveEdits(t *testing.T) {
+	read := func(src string) []byte {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	for _, c := range []struct {
+		file, box, engine, container string
+		raw                          []byte
+	}{
+		{"a.json", "none+base64+gzip", "RPG Maker MV/MZ", "none+base64+gzip", []byte(`{"party":{"_gold":7}}`)},
+		{"a.json", "gzip+zlib+base64+lzstring", "RPG Maker MV/MZ", "gzip+zlib+base64+lzstring", []byte(`{"party":{"_gold":7}}`)},
+		{"a.rvdata2", "gzip", "RPG Maker VX Ace", "gzip + Ruby Marshal 4.8", read(fixtures + "sample.rvdata2")},
+		{"a.lsd", "none+base64+zlib", "RPG Maker 2000/2003", "none+base64+zlib + LCF", read("testdata/Save01.lsd")},
+		{"a.sav", "gzip", "Wolf RPG Editor", "gzip + XOR", read("../wolf/testdata/v60.sav")},
+	} {
+		t.Run(c.container, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), c.file)
+			if err := os.WriteFile(path, wrapIn(t, c.box, c.raw), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f := mustOpen(t, path)
+			if f.Doc.Engine() != c.engine || f.Doc.Container() != c.container {
+				t.Fatalf("aberto como %q em %q", f.Doc.Engine(), f.Doc.Container())
+			}
+			if out, err := f.Doc.Bytes(); err != nil || !bytes.Equal(out, wrapIn(t, c.box, c.raw)) {
+				t.Errorf("sem edição, o arquivo mudou (%v)", err)
+			}
+			start, ok := f.Doc.Gold()
+			if !ok {
+				return // o Wolf RPG não localiza o ouro sem os nomes do jogo
+			}
+			mustEdit(t, f, func(d Document) error { return d.SetGold(54321) })
+			if ok, err := f.Undo(); !ok || err != nil || gold(t, f) != start || f.Dirty() {
+				t.Errorf("desfazer: ouro %d (%v)", gold(t, f), err)
+			}
+			if ok, err := f.Redo(); !ok || err != nil {
+				t.Errorf("refazer: %v", err)
+			}
+			f = saveAndReopen(t, f)
+			if gold(t, f) != 54321 || f.Doc.Container() != c.container {
+				t.Errorf("reaberto com ouro %d em %q", gold(t, f), f.Doc.Container())
+			}
+		})
+	}
+}
+
+// Um arquivo pequeno pode se expandir até esgotar a memória.
+func TestContainerLimits(t *testing.T) {
+	db := &gamedb.DB{}
+	data := []byte(`{"gold":1}`)
+	for depth := 1; depth <= maxLayers+1; depth++ {
+		data = container{outer: "gzip"}.wrap(data)
+		if _, err := Decode("a.json", data, db); (err == nil) != (depth <= maxLayers) {
+			t.Errorf("%d camadas: %v", depth, err)
+		}
+	}
+	if _, err := parseContainer("gzip+gzip+gzip+gzip+gzip"); err == nil {
+		t.Error("importar com 5 camadas criaria um save que não reabre")
+	}
+
+	// 600 bytes de base64 e 450 de texto: cada camada cabe em 1000, a soma não.
+	twice := wrapIn(t, "gzip+base64", bytes.Repeat([]byte("a"), 450))
+	never := func([]byte, container) bool { return false }
+	if err := unwrap(twice, 1200, never); err != errNotJSON {
+		t.Errorf("dentro do limite: %v", err)
+	}
+	if err := unwrap(twice, 1000, never); err != errTooLarge {
+		t.Errorf("o limite vale para o total: %v", err)
+	}
+
+	// Cada byte destes vira dezenas na memória depois de interpretado.
+	list := append(bytes.Repeat([]byte("{},"), maxLayer/3), "{}]"...)
+	for name, bomb := range map[string][]byte{
+		"a.rvdata2": append([]byte{4, 8, '['}, make([]byte, maxLayer)...),
+		"a.json":    append([]byte("["), list...),
+		"a.rpgsave": append([]byte("["), list...),
+	} {
+		if _, err := Decode(name, wrapIn(t, "gzip+gzip", bomb), db); err != errTooLarge {
+			t.Errorf("bomba em %s: %v", name, err)
+		}
+	}
+}
+
+func TestContainerDoesNotGuessBeyondTheExtension(t *testing.T) {
+	db := &gamedb.DB{}
+	raw := wrapIn(t, "gzip", []byte(`{"gold":1}`))
+	_, err := Decode("a.rvdata2", raw, db)
+	if err == nil || !strings.Contains(err.Error(), "cabeçalho 4.8") {
+		t.Errorf("JSON não é save do VX Ace: %v", err)
+	}
+	if _, err := Decode("a.rvdata2", wrapIn(t, "gzip", []byte("\x04\x08[\x00")), db); err == nil || !strings.Contains(err.Error(), "Game_Party") {
+		t.Errorf("o erro precisa ser o do formato que está dentro: %v", err)
+	}
+	if _, err := Import([]byte(`{"party":{"_gold":7}}`), "none+lzstring+gzip"); err == nil {
+		t.Error("lzstring não guarda bytes; o save importado estaria corrompido")
 	}
 }
 
@@ -314,6 +446,10 @@ func TestRejectsFilesThatAreNotSaves(t *testing.T) {
 		"global.rpgsave": `[null,{"title":"x"}]`,
 		"config.rpgsave": `{"alwaysDash":true}`,
 		"a.sav":          "texto",
+		"a.txt":          "Era uma vez um texto comum, sem nenhum save dentro.",
+		"palavra.txt":    "savegame_01",
+		"a.dat":          "\x0b\x02\x80lixo\x03",
+		"b.dat":          "\x5d\x00\x00\x80\x00\xff\xff\xff\xff\xff\xff\xff\xff\x00lixo",
 		"a.rvdata2":      "\x04\x08[\x00",
 		"a.lsd":          "\x0bLcfSaveData\x64\x7f",
 	} {
@@ -336,7 +472,7 @@ func TestTreeEditsAnyValue(t *testing.T) {
 		t.Error("esperava erro")
 	}
 	nodes, _ := tree.Children([]string{"party", "list"})
-	want := []Node{{"0", "string", "a", 0}, {"1", "number", "5.5", 0}}
+	want := []Node{{Key: "0", Kind: "string", Value: "a"}, {Key: "1", Kind: "number", Value: "5.5"}}
 	if !reflect.DeepEqual(nodes, want) {
 		t.Errorf("got %+v", nodes)
 	}
@@ -412,6 +548,10 @@ func TestWolfHeuristics(t *testing.T) {
 	}
 	if g, ok := doc.Gold(); !ok || g != 3 {
 		t.Errorf("ouro %d %v", g, ok)
+	}
+	// O Wolf RPG não tem switches, e este jogo só dá nome à tabela de itens.
+	if got, want := doc.Missing(), []Section{SectionSwitches, SectionWeapons, SectionArmors, SectionParty}; !reflect.DeepEqual(got, want) {
+		t.Errorf("seções sem dados: %v, esperava %v", got, want)
 	}
 	want := []Item{{"0", "Poção", 500}, {"1", "Espada velha", -7}}
 	if got := doc.Items(gamedb.Items); !reflect.DeepEqual(got, want) {

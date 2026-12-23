@@ -52,4 +52,7 @@ func TestOutputLimit(t *testing.T) {
 	if _, err := decompress(bomb, 99_999); err != errTooLarge {
 		t.Errorf("acima do limite: %v", err)
 	}
+	if _, err := decompress(bytes.Repeat([]byte("A"), 101), 100); err != errTooLarge {
+		t.Errorf("entrada acima do limite: %v", err)
+	}
 }

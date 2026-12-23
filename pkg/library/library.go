@@ -248,7 +248,7 @@ type Slot struct {
 	Backup   bool      `json:"backup"` // já editado: existe um .bak
 }
 
-var slotExtensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav"}
+var slotExtensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3"}
 
 func isSlot(name string) bool {
 	if !slices.Contains(slotExtensions, strings.ToLower(filepath.Ext(name))) {

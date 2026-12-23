@@ -40,6 +40,10 @@ cat > "$MIME_DIR/rpgmaker-save.xml" <<EOF
     <comment>RPG Maker 2000/2003 Save</comment>
     <glob pattern="*.lsd"/>
   </mime-type>
+  <mime-type type="application/x-es3">
+    <comment>Easy Save 3 (Unity) Save</comment>
+    <glob pattern="*.es3"/>
+  </mime-type>
 </mime-info>
 EOF
 
@@ -63,7 +67,7 @@ Exec=$CLI_WRAPPER %f
 Icon=applications-games
 Terminal=false
 Categories=Game;Utility;
-MimeType=application/x-rpgsave;application/x-rmmzsave;application/x-rvdata2;application/x-rvdata;application/x-rxdata;application/x-lsd;application/json;
+MimeType=application/x-rpgsave;application/x-rmmzsave;application/x-rvdata2;application/x-rvdata;application/x-rxdata;application/x-lsd;application/x-es3;application/json;
 Actions=OpenCLI;ExportJSON;
 
 [Desktop Action OpenCLI]
@@ -91,17 +95,17 @@ Comment=Abre o save no Save Maker
 Exec=$CLI_WRAPPER %F
 Icon-Name=applications-games
 Selection=any
-Extensions=rpgsave;rmmzsave;rvdata2;rvdata;rxdata;lsd;json;sav;dat;
+Extensions=rpgsave;rmmzsave;rvdata2;rvdata;rxdata;lsd;es3;json;sav;dat;
 EOF
 
 cat > "$NEMO_DIR/rpg-save-editor-cli.nemo_action" <<EOF
 [Nemo Action]
 Name=Editar no Terminal (Save Maker CLI)
 Comment=Abre o save no terminal interativo
-Exec=x-terminal-emulator -e "$CLI_WRAPPER --interactive %F"
+Exec=x-terminal-emulator -e $CLI_WRAPPER --interactive %F
 Icon-Name=utilities-terminal
 Selection=any
-Extensions=rpgsave;rmmzsave;rvdata2;rvdata;rxdata;lsd;json;sav;dat;
+Extensions=rpgsave;rmmzsave;rvdata2;rvdata;rxdata;lsd;es3;json;sav;dat;
 EOF
 
 echo "✓ Ações de contexto para Nemo/Caja criadas."
@@ -118,7 +122,7 @@ chmod +x "$NAUTILUS_DIR/Editar Save (RPG Maker GUI)"
 
 cat > "$NAUTILUS_DIR/Editar Save no Terminal (CLI)" <<EOF
 #!/usr/bin/env bash
-x-terminal-emulator -e "$CLI_WRAPPER --interactive \"\$1\"" || gnome-terminal -- "$CLI_WRAPPER" --interactive "\$1" || konsole -e "$CLI_WRAPPER" --interactive "\$1"
+x-terminal-emulator -e "$CLI_WRAPPER" --interactive "\$1" || gnome-terminal -- "$CLI_WRAPPER" --interactive "\$1" || konsole -e "$CLI_WRAPPER" --interactive "\$1"
 EOF
 chmod +x "$NAUTILUS_DIR/Editar Save no Terminal (CLI)"
 
@@ -131,7 +135,7 @@ for kde_dir in "$HOME/.local/share/kservices5/ServiceMenus" "$HOME/.local/share/
 [Desktop Entry]
 Type=Service
 ServiceTypes=KonqPopupMenu/Plugin
-MimeType=application/x-rpgsave;application/x-rmmzsave;application/x-rvdata2;application/x-rvdata;application/x-rxdata;application/x-lsd;application/json;
+MimeType=application/x-rpgsave;application/x-rmmzsave;application/x-rvdata2;application/x-rvdata;application/x-rxdata;application/x-lsd;application/x-es3;application/json;
 Actions=openGUI;openCLI;exportJSON;
 X-KDE-Priority=TopLevel
 

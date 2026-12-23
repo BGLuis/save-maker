@@ -11,12 +11,15 @@ import (
 
 	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/godot"
+	"github.com/BGLuis/save-maker/pkg/gvas"
+	"github.com/BGLuis/save-maker/pkg/nrbf"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 )
 
 // Extensions são as extensões de save reconhecidas.
-var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".json", ".dat", ".txt"}
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg", ".ini"}
 
 const maxUndo = 30
 
@@ -54,36 +57,114 @@ func Open(path string) (*File, error) {
 	return f, nil
 }
 
-// Decode identifica o formato pelo conteúdo e, na falta de assinatura, pela
-// extensão.
+// Decode identifica o formato pelo conteúdo, abrindo as camadas de compressão e os
+// pacotes ZIP e TAR, e, na falta de assinatura, pela extensão.
 func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
+	budget := maxInflated
+	return decode(name, data, nil, &budget, db)
+}
+
+// decode abre o arquivo name, tirado do pacote in se in não for nil, e desconta
+// de budget o que descomprimir.
+func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Document, error) {
 	if len(data) == 0 {
 		return nil, errors.New("o arquivo está vazio")
 	}
 	ext := strings.ToLower(filepath.Ext(name))
-	switch {
-	case bytes.HasPrefix(data, lsdHeader) || ext == ".lsd":
-		return openLSD(data, db)
-	case bytes.HasPrefix(data, []byte{4, 8}) || ext == ".rvdata2" || ext == ".rvdata" || ext == ".rxdata":
-		engine := map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, ".rxdata": engineXP}[ext]
-		if engine == "" {
-			engine = "RPG Maker (Ruby Marshal)"
+	bare := container{outer: "none", pack: in}
+	if signed(data) {
+		return openSigned(data, bare, ext, db)
+	}
+	jsonEngine := jsonEngines[ext]
+	needsSignature := ext == ".lsd" || rubyEngines[ext] != ""
+
+	var doc Document
+	var docErr error
+	err := unwrap(data, *budget, func(data []byte, box container) bool {
+		if !box.bare() {
+			*budget -= len(data)
 		}
-		return openRuby(data, engine, db)
-	case ext == ".rpgsave":
-		return openJSON(data, "RPG Maker MV", db)
-	case ext == ".rmmzsave":
-		return openJSON(data, "RPG Maker MZ", db)
+		box.pack = in
+		if signed(data) && jsonEngine == "" {
+			doc, docErr = openSigned(data, box, ext, db)
+			return true
+		}
+		if needsSignature {
+			return false
+		}
+		if jsonEngine == "" {
+			if doc, docErr = openWolf(data, box, db); !errors.Is(docErr, wolf.ErrNotSave) {
+				return true
+			}
+			if doc, docErr = openES3(data, box, ext); !errors.Is(docErr, errNotES3) {
+				return true
+			}
+		}
+		if v, jsonBox, ok := parseJSON(data, box); ok {
+			doc, docErr = bindJSON(v, jsonBox, jsonEngine, db)
+			return true
+		}
+		if jsonEngine != "" {
+			return false
+		}
+		if doc, docErr = openGodot(data, box); !errors.Is(docErr, godot.ErrNotGodot) {
+			return true
+		}
+		if doc, docErr = openINI(data, box); docErr == nil {
+			return true
+		}
+		ok := false
+		if in == nil {
+			doc, ok, docErr = openArchive(data, box, budget, db)
+		}
+		return ok
+	})
+	if err == errTooLarge {
+		// A camada recusada foi aberta até o limite, mas não chegou à função acima.
+		*budget -= maxLayer
 	}
-	doc, err := openWolf(data, db)
-	if err == nil || !errors.Is(err, wolf.ErrNotSave) {
-		return doc, err
-	}
-	doc, err = openJSON(data, "", db)
-	if err != nil && ext == ".sav" {
+	switch {
+	case err == nil:
+		return doc, docErr
+	case err == errNotJSON && needsSignature:
+		return openSigned(data, bare, ext, db)
+	case err == errNotJSON && gvas.Wrapped(data):
+		return nil, gvas.ErrWrapped
+	case err == errNotJSON && ext == ".sav":
 		return nil, wolf.ErrNotSave
+	case err == errNotJSON && ext == ".es3":
+		return nil, errES3Encrypted
+	case err == errNotJSON && ext == ".ini":
+		return nil, errNotINI
 	}
-	return doc, err
+	return nil, err
+}
+
+var jsonEngines = map[string]string{".rpgsave": "RPG Maker MV", ".rmmzsave": "RPG Maker MZ"}
+
+var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, ".rxdata": engineXP}
+
+var rubyHeader = []byte{4, 8}
+
+func signed(data []byte) bool {
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data)
+}
+
+func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
+	if nrbf.HasHeader(data) {
+		return openNRBF(data, box)
+	}
+	if gvas.HasHeader(data) {
+		return openGVAS(data, box)
+	}
+	if bytes.HasPrefix(data, lsdHeader) || ext == ".lsd" {
+		return openLSD(data, box, db)
+	}
+	engine := rubyEngines[ext]
+	if engine == "" {
+		engine = "RPG Maker (Ruby Marshal)"
+	}
+	return openRuby(data, box, engine, db)
 }
 
 // Edit aplica uma alteração que pode ser desfeita. Se fn falhar, o save volta ao
@@ -226,15 +307,35 @@ func jsonOf(d Document) *jsonDoc {
 	return nil
 }
 
-// Export devolve o save em JSON legível. Só o de MV, MZ e JSON genérico pode ser
-// importado de volta; os outros formatos geram um resumo para consulta.
+// Export devolve o save em JSON legível. Só o de MV, MZ, JSON genérico e Easy
+// Save 3 pode ser importado de volta; os outros formatos geram, para consulta, a
+// árvore de dados inteira ou, se não a oferecem, um resumo.
 func (f *File) Export() []byte {
 	out := ojson.NewObject()
 	if d := jsonOf(f.Doc); d != nil {
 		out.Set("format", "json")
 		out.Set("engine", d.engine)
 		out.Set("compression", d.box.String())
+		if d.box.pack != nil {
+			out.Set("archive", d.box.pack.String())
+		}
 		out.Set("data", d.root)
+		return ojson.MarshalIndent(out)
+	}
+	if d, ok := f.Doc.(*es3Doc); ok {
+		out.Set("format", "json")
+		out.Set("engine", d.Engine())
+		out.Set("compression", d.box.String())
+		if d.box.pack != nil {
+			out.Set("archive", d.box.pack.String())
+		}
+		out.Set("data", d.export())
+		return ojson.MarshalIndent(out)
+	}
+	if t, ok := f.Doc.(Tree); ok {
+		out.Set("format", "tree")
+		out.Set("engine", f.Doc.Engine())
+		out.Set("data", treeJSON(t, nil, Node{Kind: "object"}))
 		return ojson.MarshalIndent(out)
 	}
 	out.Set("format", "summary")
@@ -300,6 +401,9 @@ func Import(data []byte, compression string) ([]byte, error) {
 		return nil, fmt.Errorf("este JSON (%q) é só para consulta e não pode virar um save", format)
 	}
 	stored, hasBox := field(root, "compression").(string)
+	if archive, ok := field(root, "archive").(string); ok && hasBox && compression == "" {
+		return nil, fmt.Errorf("este JSON saiu de um pacote (%s), que o import não refaz; para gerar só o arquivo do save e colocá-lo no pacote, use --compression %s", archive, stored)
+	}
 	if !hasBox && compression == "" {
 		return nil, errors.New("o JSON não informa a compressão de origem; indique uma com --compression")
 	}
@@ -310,7 +414,7 @@ func Import(data []byte, compression string) ([]byte, error) {
 				return nil, err
 			}
 			if enc, _ := field(root, "encoding").(string); enc == "lzstring" {
-				box.inner = "lzstring"
+				box.inner = []string{"lzstring"}
 			}
 		}
 	}
@@ -319,5 +423,13 @@ func Import(data []byte, compression string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return box.encode(payload), nil
+	if text, ok := payload.(string); ok {
+		return importES3(text, box)
+	}
+	out := box.encode(payload)
+	// O lzstring só guarda texto: "lzstring+gzip", por exemplo, perderia dados.
+	if _, _, err := decodeJSON(out); err != nil {
+		return nil, fmt.Errorf("o save gerado com a compressão %q não pôde ser relido: %w", box, err)
+	}
+	return out, nil
 }

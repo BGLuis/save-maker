@@ -4,6 +4,7 @@ package gameinfo
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,6 +49,45 @@ var engines = []struct {
 	{"RPG Maker XP", []string{"*.rgssad", "*.rxdata"}},
 	{"RPG Maker 2000/2003", []string{"rpg_rt.ldb", "*.lsd"}},
 	{"Wolf RPG Editor", []string{"*.wolf", "data/basicdata/game.dat"}},
+	{engineGodot, []string{"project.godot", godotPack}},
+	{engineGameMaker, []string{
+		"data.win", "game.unx", "assets/game.unx", "game.ios", "contents/resources/game.ios", "game.droid", "assets/game.droid",
+	}},
+	{engineUnreal, []string{"*.uproject", unrealTree}},
+}
+
+const (
+	engineGodot     = "Godot"
+	engineGameMaker = "GameMaker"
+	engineUnreal    = "Unreal Engine"
+	godotPack       = "*.pck com a marca do Godot"
+	unrealTree      = "pastas da Unreal"
+)
+
+// notInSlime são os motores que o Slime não lê; o vazio é o não reconhecido.
+var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal}
+
+// isGodotPack confere a marca do arquivo: o Wwise, usado em jogos de outros
+// motores, também grava os sons em .pck.
+func isGodotPack(path string) bool {
+	if !strings.EqualFold(filepath.Ext(path), ".pck") {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	magic := make([]byte, 4)
+	_, err = io.ReadFull(f, magic)
+	return err == nil && string(magic) == "GDPC"
+}
+
+// isUnreal reconhece as pastas de um jogo da Unreal. A extensão .pak sozinha não
+// basta, porque a Quake e outras engines também a usam.
+func isUnreal(rel string) bool {
+	return strings.HasPrefix(rel, "engine/binaries/") ||
+		filepath.Ext(rel) == ".pak" && strings.Contains("/"+rel, "/content/paks/")
 }
 
 const maxScan = 200_000
@@ -81,6 +121,12 @@ func Inspect(path string) (Info, error) {
 		rel = strings.TrimPrefix(strings.ToLower(filepath.ToSlash(rel)), "www/")
 		seen[rel] = true
 		seen["*"+filepath.Ext(rel)] = true
+		if isGodotPack(p) {
+			seen[godotPack] = true
+		}
+		if isUnreal(rel) {
+			seen[unrealTree] = true
+		}
 		if assets.PlainExt(p) != "" {
 			info.Encrypted++
 		}
@@ -116,7 +162,7 @@ func steps(info Info) []string {
 	if info.Saves > 0 {
 		out = append(out, fmt.Sprintf("Editar um save de %s", info.SaveDir))
 	}
-	if info.Engine != "" && len(info.Archives) == 0 {
+	if !slices.Contains(notInSlime, info.Engine) && len(info.Archives) == 0 {
 		out = append(out, fmt.Sprintf("Traduzir com o Slime: slime -i %s", quote(info.Root, runtime.GOOS)))
 	}
 	return out

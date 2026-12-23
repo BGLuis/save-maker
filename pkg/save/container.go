@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -16,47 +17,169 @@ import (
 	"github.com/BGLuis/save-maker/pkg/ojson"
 )
 
-// container descreve como o JSON está embrulhado no arquivo. Os nomes de outer
-// são os que a versão Python grava nos JSON exportados.
+// layer é uma compressão ou codificação que pode embrulhar um save.
+type layer struct {
+	name string
+	// text marca as codificações em texto. Espaços em volta delas são ignorados,
+	// e o nome delas vem depois de "none" quando são a primeira camada.
+	text bool
+	// open devolve no máximo limit bytes, ou nada se data não estiver nesta
+	// camada. O lzstring tem limite próprio.
+	open func(data []byte, limit int) []byte
+	wrap func(data []byte) []byte
+}
+
+// layers está na ordem de tentativa. As camadas sem assinatura ficam no fim: o
+// raw-zlib, que aceita quase qualquer coisa, e depois dele o lzma e o brotli, para
+// que um save que já abria não mude de formato.
+var layers = []layer{
+	{"lzstring", true, func(data []byte, _ int) []byte {
+		out, _ := lzstring.DecompressFromBase64(data)
+		return out
+	}, lzstring.CompressToBase64},
+	{"base64", true, func(data []byte, _ int) []byte {
+		out, err := base64.StdEncoding.DecodeString(string(data))
+		if err != nil {
+			return nil
+		}
+		return out
+	}, func(data []byte) []byte { return base64.StdEncoding.AppendEncode(nil, data) }},
+	{"base64url", true, unbase64URL, toBase64URL},
+	{"base64url-nopad", true, unbase64URLNoPad, toBase64URLNoPad},
+	{"gzip", false, func(data []byte, limit int) []byte {
+		r, err := gzip.NewReader(bytes.NewReader(data))
+		return inflate(r, err, limit)
+	}, func(data []byte) []byte {
+		var buf bytes.Buffer
+		return deflate(&buf, gzip.NewWriter(&buf), data)
+	}},
+	{"zstd", false, unzstd, toZstd},
+	{"lz4", false, unlz4, toLZ4},
+	{"bzip2", false, unbzip2, toBzip2},
+	{"xz", false, unxz, toXZ},
+	{"zlib", false, unzlib, toZlib},
+	{"zlib-utf8", false, func(data []byte, limit int) []byte { return unzlib(latin1(data), limit) },
+		func(data []byte) []byte { return toLatin1UTF8(toZlib(data)) }},
+	{"raw-zlib-utf8", false, func(data []byte, limit int) []byte { return unflate(latin1(data), limit) },
+		func(data []byte) []byte { return toLatin1UTF8(toFlate(data)) }},
+	{"raw-zlib", false, unflate, toFlate},
+	{"lzma", false, unlzma, toLZMA},
+	{"brotli", false, unbrotli, toBrotli},
+}
+
+func layerNamed(name string) *layer {
+	for i := range layers {
+		if layers[i].name == name {
+			return &layers[i]
+		}
+	}
+	return nil
+}
+
+// container descreve as camadas que embrulham o save, de fora para dentro. Os
+// nomes são os que a versão Python grava nos JSON exportados.
 type container struct {
-	outer  string // none, gzip, zlib, raw-zlib, zlib-utf8, raw-zlib-utf8
-	inner  string // "", lzstring ou base64
+	outer  string // none ou a primeira camada
+	inner  []string
 	indent bool
+	nuls   int   // bytes nulos no fim do JSON, que o buffer_save do GameMaker deixa
+	pack   *pack // ZIP ou TAR que guarda o arquivo com essas camadas
 }
 
 func (c container) String() string {
-	if c.inner != "" {
-		return c.outer + "+" + c.inner
+	return strings.Join(append([]string{c.outer}, c.inner...), "+")
+}
+
+func (c container) bare() bool { return c.outer == "none" && len(c.inner) == 0 }
+
+// describe acrescenta o pacote e as camadas ao nome de um formato.
+func (c container) describe(format string) string {
+	if !c.bare() {
+		format = c.String() + " + " + format
 	}
-	return c.outer
+	if c.pack != nil {
+		format = c.pack.String() + " + " + format
+	}
+	return format
+}
+
+// describeJSON omite o nome do formato fora de um pacote: as camadas bastam.
+func (c container) describeJSON() string {
+	if c.pack != nil {
+		return c.describe("JSON")
+	}
+	return c.String()
+}
+
+func (c container) add(l *layer) container {
+	if c.bare() && !l.text {
+		c.outer = l.name
+	} else {
+		c.inner = append(slices.Clip(c.inner), l.name)
+	}
+	return c
 }
 
 func parseContainer(s string) (container, error) {
-	outer, inner, _ := strings.Cut(s, "+")
-	if outer == "" || outer == "lzstring" || outer == "base64" {
-		outer, inner = "none", outer
+	c, depth := container{outer: "none"}, 0
+	for i, name := range strings.Split(s, "+") {
+		if name == "" || i == 0 && name == "none" {
+			continue
+		}
+		l := layerNamed(name)
+		if l == nil {
+			return container{}, fmt.Errorf("compressão desconhecida: %q", s)
+		}
+		if depth++; depth > maxLayers {
+			return container{}, fmt.Errorf("%q tem mais de %d camadas de compressão", s, maxLayers)
+		}
+		c = c.add(l)
 	}
-	switch outer {
-	case "none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8":
-	default:
-		return container{}, fmt.Errorf("compressão desconhecida: %q", s)
-	}
-	if inner != "" && inner != "lzstring" && inner != "base64" {
-		return container{}, fmt.Errorf("codificação desconhecida: %q", s)
-	}
-	return container{outer: outer, inner: inner}, nil
+	return c, nil
 }
 
-const maxInflated = 1 << 30
+const (
+	maxLayers   = 4
+	maxInflated = 1 << 30
+	// maxLayer limita cada camada aberta, porque um byte do save vira dezenas na
+	// memória e um arquivo minúsculo pode se expandir até maxInflated.
+	maxLayer = 64 << 20
+)
 
-func inflate(r io.Reader, err error) []byte {
+func inflate(r io.Reader, err error, limit int) []byte {
 	if err != nil {
 		return nil
 	}
 	// Alguns jogos deixam lixo após o fluxo ou o cortam no fim: vale o que foi
-	// lido, e o parser de JSON decide se está inteiro.
-	out, _ := io.ReadAll(io.LimitReader(r, maxInflated))
+	// lido, e o parser do formato decide se está inteiro.
+	out, _ := io.ReadAll(io.LimitReader(r, int64(limit)))
 	return out
+}
+
+func unzlib(data []byte, limit int) []byte {
+	r, err := zlib.NewReader(bytes.NewReader(data))
+	return inflate(r, err, limit)
+}
+
+func unflate(data []byte, limit int) []byte {
+	return inflate(flate.NewReader(bytes.NewReader(data)), nil, limit)
+}
+
+func deflate(buf *bytes.Buffer, w io.WriteCloser, data []byte) []byte {
+	w.Write(data)
+	w.Close()
+	return buf.Bytes()
+}
+
+func toZlib(data []byte) []byte {
+	var buf bytes.Buffer
+	return deflate(&buf, zlib.NewWriter(&buf), data)
+}
+
+func toFlate(data []byte) []byte {
+	var buf bytes.Buffer
+	w, _ := flate.NewWriter(&buf, flate.DefaultCompression)
+	return deflate(&buf, w, data)
 }
 
 // latin1 desfaz a codificação do MZ, que grava cada byte comprimido como um
@@ -83,48 +206,62 @@ func toLatin1UTF8(data []byte) []byte {
 	return out
 }
 
-var errNotJSON = errors.New("o conteúdo não é um save em JSON, nem comprimido")
+var (
+	errNotJSON  = fmt.Errorf("o conteúdo não é um save em JSON, nem comprimido em até %d camadas", maxLayers)
+	errTooLarge = errors.New("o conteúdo descomprimido é grande demais para um save")
+)
 
-// decodeJSON descobre o contêiner por tentativa: só vale o que resulta em JSON.
-func decodeJSON(data []byte) (any, container, error) {
-	outers := []struct {
-		name   string
-		unwrap func() []byte
-	}{
-		{"none", func() []byte { return data }},
-		{"gzip", func() []byte {
-			r, err := gzip.NewReader(bytes.NewReader(data))
-			return inflate(r, err)
-		}},
-		{"zlib", func() []byte { return unzlib(data) }},
-		{"zlib-utf8", func() []byte { return unzlib(latin1(data)) }},
-		{"raw-zlib-utf8", func() []byte { return inflate(flate.NewReader(bytes.NewReader(latin1(data))), nil) }},
-		{"raw-zlib", func() []byte { return inflate(flate.NewReader(bytes.NewReader(data)), nil) }},
-	}
-	for _, o := range outers {
-		text := bytes.TrimSpace(o.unwrap())
-		if len(text) == 0 {
-			continue
+// unwrap entrega a try os dados e o que houver dentro deles, camada por camada,
+// até ele reconhecer um formato. limit vale para a soma de tudo que for aberto,
+// inclusive nas tentativas que não deram em nada.
+func unwrap(data []byte, limit int, try func(data []byte, box container) bool) error {
+	var walk func(data []byte, box container, depth int) error
+	walk = func(data []byte, box container, depth int) error {
+		if try(data, box) {
+			return nil
 		}
-		c := container{outer: o.name}
-		if v, err := ojson.Parse(text); err == nil && isContainerNode(v) {
-			c.indent = bytes.HasPrefix(text, []byte("{\n")) || bytes.HasPrefix(text, []byte("{\r\n"))
-			return v, c, nil
+		if depth == maxLayers {
+			return errNotJSON
 		}
-		if plain, err := lzstring.DecompressFromBase64(text); err == nil {
-			if v, err := ojson.Parse(plain); err == nil && isContainerNode(v) {
-				c.inner = "lzstring"
-				return v, c, nil
+		for i := range layers {
+			l, in := &layers[i], data
+			if l.text {
+				in = bytes.TrimSpace(data)
+			}
+			out := l.open(in, min(limit, maxLayer)+1)
+			if len(out) == 0 {
+				continue
+			}
+			if limit -= len(out); limit < 0 || len(out) > maxLayer {
+				return errTooLarge
+			}
+			if err := walk(out, box.add(l), depth+1); err != errNotJSON {
+				return err
 			}
 		}
-		if plain, err := base64.StdEncoding.DecodeString(string(text)); err == nil {
-			if v, err := ojson.Parse(plain); err == nil && isContainerNode(v) {
-				c.inner = "base64"
-				return v, c, nil
-			}
-		}
+		return errNotJSON
 	}
-	return nil, container{}, errNotJSON
+	return walk(data, container{outer: "none"}, 0)
+}
+
+func decodeJSON(data []byte) (v any, box container, err error) {
+	err = unwrap(data, maxInflated, func(data []byte, at container) (ok bool) {
+		v, box, ok = parseJSON(data, at)
+		return ok
+	})
+	return v, box, err
+}
+
+func parseJSON(data []byte, box container) (any, container, bool) {
+	text := bytes.TrimRight(data, "\x00")
+	box.nuls = len(data) - len(text)
+	text = bytes.TrimSpace(text)
+	v, err := ojson.Parse(text)
+	if err != nil || !isContainerNode(v) {
+		return nil, box, false
+	}
+	box.indent = bytes.HasPrefix(text, []byte("{\n")) || bytes.HasPrefix(text, []byte("{\r\n"))
+	return v, box, true
 }
 
 func isContainerNode(v any) bool {
@@ -135,41 +272,23 @@ func isContainerNode(v any) bool {
 	return false
 }
 
-func unzlib(data []byte) []byte {
-	r, err := zlib.NewReader(bytes.NewReader(data))
-	return inflate(r, err)
+func (c container) encode(root any) []byte {
+	text := ojson.Marshal
+	if c.indent {
+		text = ojson.MarshalIndent
+	}
+	return c.wrap(append(text(root), make([]byte, c.nuls)...))
 }
 
-func (c container) encode(root any) []byte {
-	var out []byte
-	if c.indent {
-		out = ojson.MarshalIndent(root)
-	} else {
-		out = ojson.Marshal(root)
+func (c container) wrap(data []byte) []byte {
+	for _, name := range slices.Backward(c.inner) {
+		data = layerNamed(name).wrap(data)
 	}
-	switch c.inner {
-	case "lzstring":
-		out = lzstring.CompressToBase64(out)
-	case "base64":
-		out = []byte(base64.StdEncoding.EncodeToString(out))
+	if c.outer != "none" {
+		data = layerNamed(c.outer).wrap(data)
 	}
-
-	var buf bytes.Buffer
-	var w io.WriteCloser
-	switch c.outer {
-	case "gzip":
-		w = gzip.NewWriter(&buf)
-	case "zlib", "zlib-utf8":
-		w = zlib.NewWriter(&buf)
-	case "raw-zlib", "raw-zlib-utf8":
-		w, _ = flate.NewWriter(&buf, flate.DefaultCompression)
-	default:
-		return out
+	if c.pack != nil {
+		return c.pack.replace(data)
 	}
-	w.Write(out)
-	w.Close()
-	if strings.HasSuffix(c.outer, "-utf8") {
-		return toLatin1UTF8(buf.Bytes())
-	}
-	return buf.Bytes()
+	return data
 }

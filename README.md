@@ -37,7 +37,7 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 | **`info`** | Identifica o motor, o empacotamento e a criptografia, e sugere o próximo passo. |
 | **`unpack`** | Extrai `.rgssad` (XP), `.rgss2a` (VX), `.rgss3a` (VX Ace), `.wolf` (Wolf RPG) e jogos em um único `.exe` do **Enigma Virtual Box**, restaurando também o executável original. |
 | **`decrypt` / `encrypt`** | Decifra e cifra imagens e áudios do MV (`.rpgmvp`, `.rpgmvm`, `.rpgmvo`) e do MZ (`.png_`, `.m4a_`, `.ogg_`). A chave vem do `System.json` ou é deduzida de uma imagem. |
-| **`export` / `import`** | Converte saves em JSON legível e, no MV/MZ, de volta. |
+| **`export` / `import`** | Converte saves em JSON legível e, no MV/MZ e no Easy Save 3, de volta. |
 
 ### 🎮 Saves suportados
 
@@ -47,8 +47,20 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 | **RPG Maker MZ** | `.rmmzsave` | ✅ Testado com dados reais recomprimidos no formato do MZ. |
 | **RPG Maker VX Ace / VX / XP** | `.rvdata2`, `.rvdata`, `.rxdata` | ⚠️ Testado com saves sintéticos. |
 | **RPG Maker 2000 / 2003** | `.lsd` | ⚠️ Testado com um save gerado pelo [liblcf](https://github.com/EasyRPG/liblcf). |
-| **JSON genérico** | `.json`, `.sav`, `.dat`, `.txt` | ✅ JSON puro, gzip, zlib, LZString ou base64. |
+| **JSON genérico** | `.json`, `.sav`, `.dat`, `.txt` | ✅ JSON puro, gzip, zlib, LZString ou base64, em até 4 camadas. |
 | **Wolf RPG Editor** | `.sav` | ⚠️ Experimental. Os campos são localizados pelos nomes que o autor do jogo deu às tabelas. Se o pareamento de nomes errar, crie `wolf_name_map.json` na pasta do save (ex.: `{"7": 2, "8": 3, "9": 4}`, tipo do save → tipo do DataBase). |
+| **Unity (Easy Save 3)** | `.es3` ou outra | ⚠️ Experimental, testado só com saves sintéticos. Sem senha, puro ou em gzip; edita os valores pela árvore de dados e o ouro quando ele está na raiz. |
+| **Unity / .NET (BinaryFormatter)** | `.dat`, `.save`, `.sav`, `.bin` ou sem extensão | ⚠️ Experimental. Edição pela árvore de dados. Testado só com saves sintéticos, gerados por um programa .NET 8. |
+| **Godot 4** | `.cfg`, `.save`, `.sav`, `.dat` | ⚠️ Experimental. Testado só com saves sintéticos, gerados e relidos pelo Godot 4.8. Abre `ConfigFile` e arquivos de `store_var`; objetos aparecem só para leitura e arquivos criptografados não abrem. |
+| **GameMaker** | `.ini`, `.json`, `.sav` ou outra | ⚠️ Experimental. Testado só com saves sintéticos, feitos a partir do manual e do código do runtime HTML5, sem rodar o GameMaker. Abre os INI de `ini_open` pela árvore de dados e o JSON de `json_stringify` como JSON genérico. O texto de `ds_map_write` aparece sem ser interpretado, e `ds_map_secure_save` não abre. |
+| **Unreal Engine 4 / 5** | `.sav` | ⚠️ Experimental. Edição pela árvore de dados. Testado só com saves sintéticos da 4.27 e da 5.4, gerados e relidos pelo [uesave](https://github.com/trumank/uesave), e, na leitura, com os dois saves de exemplo do uesave; nenhum foi aberto em um jogo. O que o leitor não conhece aparece só para leitura. Não abre saves com compressão ou cabeçalho próprio do jogo, como os de Palworld. |
+| **INI genérico** | `.ini`, `.cfg` ou outra | ⚠️ Experimental. Só com números, `true`/`false` e textos entre aspas, todos dentro de uma seção. |
+
+Saves de qualquer um desses motores também abrem quando estão dentro de gzip, zlib ou base64 (ex.: um `.rvdata2` em gzip) e são gravados de volta do mesmo jeito.
+
+⚠️ Zstd, LZ4 (quadro), Brotli, BZip2, XZ, LZMA e Base64URL também são aceitos por fora de um save, mas são experimentais: foram testados só com saves sintéticos, comprimidos pelas ferramentas originais.
+
+⚠️ Experimental: também abrem de dentro de um ZIP ou TAR (inclusive `.tar.gz`), testado só com pacotes sintéticos. O pacote precisa ter um único save e no máximo 1000 arquivos, sem senha no save. Ao gravar, os outros arquivos mantêm conteúdo, ordem, nomes, datas e permissões; no ZIP, perdem-se só metadados secundários, como a data de acesso.
 
 # 📋 Motivo
 Apenas uma ferramenta para editar saves quando jogos bugam, que cresceu para as outras tarefas de quem mexe com RPG Maker.
@@ -99,6 +111,8 @@ A versão original, só com o editor de saves, está na branch [`legacy/python`]
 
 # 🙏 Créditos
 O desempacotador do Enigma Virtual Box (`pkg/enigma`) é um porte em Go do [evbunpack](https://github.com/mos9527/evbunpack), sob a licença [Apache 2.0](pkg/enigma/LICENSE).
+
+O leitor de saves da Unreal Engine (`pkg/gvas`) foi escrito com o [uesave](https://github.com/trumank/uesave), de Truman Kilen (licença MIT), como referência do formato GVAS.
 
 # 🤝 Contribuidores
  <a href="https://github.com/bgluis/save-maker/graphs/contributors">

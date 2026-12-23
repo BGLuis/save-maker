@@ -34,6 +34,66 @@ func TestInspectEngines(t *testing.T) {
 	}
 }
 
+func TestInspectGodot(t *testing.T) {
+	for _, c := range []struct{ name, content, engine string }{
+		{"Jogo.pck", "GDPC\x02\x00\x00\x00", "Godot"},
+		{"project.godot", "config_version=5\n", "Godot"},
+		{"audio/sons.pck", "AKPK\x00\x00\x00\x00", ""}, // pacote de sons do Wwise
+		{"vazio.pck", "", ""},
+	} {
+		root := t.TempDir()
+		p := filepath.Join(root, c.name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c.content), 0o644)
+		info, err := Inspect(root)
+		if err != nil || info.Engine != c.engine {
+			t.Errorf("%s: %q, esperava %q (%v)", c.name, info.Engine, c.engine, err)
+		}
+		if len(info.Steps) != 0 {
+			t.Errorf("%s: o Slime não traduz jogos do Godot: %v", c.name, info.Steps)
+		}
+	}
+}
+
+func TestInspectGameMaker(t *testing.T) {
+	for _, name := range []string{"data.win", "assets/game.unx", "Contents/Resources/game.ios", "game.droid"} {
+		root := t.TempDir()
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("FORM"), 0o644)
+		info, err := Inspect(root)
+		if err != nil || info.Engine != "GameMaker" {
+			t.Errorf("%s: %q (%v)", name, info.Engine, err)
+		}
+		if len(info.Steps) != 0 {
+			t.Errorf("%s: o Slime não traduz jogos do GameMaker: %v", name, info.Steps)
+		}
+	}
+}
+
+func TestInspectUnreal(t *testing.T) {
+	for name, engine := range map[string]string{
+		"Aventura.uproject":                         "Unreal Engine",
+		"Engine/Binaries/ThirdParty/NVIDIA/a.dll":   "Unreal Engine",
+		"Aventura/Content/Paks/pakchunk0-Win64.pak": "Unreal Engine",
+		"Content/Paks/pakchunk0-Win64.pak":          "Unreal Engine", // a pasta do projeto dentro do jogo
+		"id1/pak0.pak":                              "",              // Quake
+		"Content/Paks/leia.txt":                     "",
+	} {
+		root := t.TempDir()
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+		info, err := Inspect(root)
+		if err != nil || info.Engine != engine {
+			t.Errorf("%s: %q, esperava %q (%v)", name, info.Engine, engine, err)
+		}
+		if len(info.Steps) != 0 {
+			t.Errorf("%s: o Slime não traduz jogos da Unreal: %v", name, info.Steps)
+		}
+	}
+}
+
 func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"www/js/rpg_core.js", "www/save/file1.rpgsave", "www/img/a.rpgmvp"} {

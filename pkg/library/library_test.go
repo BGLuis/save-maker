@@ -108,3 +108,15 @@ func TestTitleHasNoTerminalEscapes(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// SaveFile.es3 é o nome padrão do Easy Save, mas sem número não dá para saber se
+// é um slot ou as opções do jogo.
+func TestSlotsIncludeNumberedEasySave(t *testing.T) {
+	root := t.TempDir()
+	for _, n := range []string{"SaveFile2.es3", "SaveFile.es3", "Settings.es3"} {
+		touch(t, filepath.Join(root, n), "x")
+	}
+	if got := Slots(root); len(got) != 1 || got[0].Number != 2 {
+		t.Errorf("%+v", got)
+	}
+}

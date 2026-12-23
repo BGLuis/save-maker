@@ -14,6 +14,7 @@ import (
 // rubyDoc é um save do RPG Maker XP, VX ou VX Ace.
 type rubyDoc struct {
 	db     *gamedb.DB
+	box    container
 	engine string
 	docs   []any
 
@@ -26,8 +27,8 @@ const (
 	engineAce = "RPG Maker VX Ace"
 )
 
-func openRuby(data []byte, engine string, db *gamedb.DB) (Document, error) {
-	d := &rubyDoc{db: db, engine: engine}
+func openRuby(data []byte, box container, engine string, db *gamedb.DB) (Document, error) {
+	d := &rubyDoc{db: db, box: box, engine: engine}
 	if err := d.restore(data); err != nil {
 		return nil, err
 	}
@@ -38,9 +39,17 @@ func openRuby(data []byte, engine string, db *gamedb.DB) (Document, error) {
 }
 
 func (d *rubyDoc) Engine() string            { return d.engine }
-func (d *rubyDoc) Container() string         { return "Ruby Marshal 4.8" }
-func (d *rubyDoc) Bytes() ([]byte, error)    { return marshal.WriteAll(d.docs) }
-func (d *rubyDoc) snapshot() ([]byte, error) { return d.Bytes() }
+func (d *rubyDoc) Container() string         { return d.box.describe("Ruby Marshal 4.8") }
+func (d *rubyDoc) Missing() []Section        { return nil }
+func (d *rubyDoc) snapshot() ([]byte, error) { return marshal.WriteAll(d.docs) }
+
+func (d *rubyDoc) Bytes() ([]byte, error) {
+	raw, err := d.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return d.box.wrap(raw), nil
+}
 
 func (d *rubyDoc) restore(data []byte) error {
 	docs, err := marshal.ReadAll(data)
