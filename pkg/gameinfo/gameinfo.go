@@ -50,12 +50,19 @@ var engines = []struct {
 	{"RPG Maker 2000/2003", []string{"rpg_rt.ldb", "*.lsd"}},
 	{"Wolf RPG Editor", []string{"*.wolf", "data/basicdata/game.dat"}},
 	{engineGodot, []string{"project.godot", godotPack}},
+	{engineGameMaker, []string{
+		"data.win", "game.unx", "assets/game.unx", "game.ios", "contents/resources/game.ios", "game.droid", "assets/game.droid",
+	}},
 }
 
 const (
-	engineGodot = "Godot"
-	godotPack   = "*.pck com a marca do Godot"
+	engineGodot     = "Godot"
+	engineGameMaker = "GameMaker"
+	godotPack       = "*.pck com a marca do Godot"
 )
+
+// notInSlime são os motores que o Slime não lê; o vazio é o não reconhecido.
+var notInSlime = []string{"", engineGodot, engineGameMaker}
 
 // isGodotPack confere a marca do arquivo: o Wwise, usado em jogos de outros
 // motores, também grava os sons em .pck.
@@ -142,7 +149,7 @@ func steps(info Info) []string {
 	if info.Saves > 0 {
 		out = append(out, fmt.Sprintf("Editar um save de %s", info.SaveDir))
 	}
-	if info.Engine != "" && info.Engine != engineGodot && len(info.Archives) == 0 { // o Slime não lê o Godot
+	if !slices.Contains(notInSlime, info.Engine) && len(info.Archives) == 0 {
 		out = append(out, fmt.Sprintf("Traduzir com o Slime: slime -i %s", quote(info.Root, runtime.GOOS)))
 	}
 	return out

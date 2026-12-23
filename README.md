@@ -52,6 +52,8 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 | **Unity (Easy Save 3)** | `.es3` ou outra | ⚠️ Experimental, testado só com saves sintéticos. Sem senha, puro ou em gzip; edita os valores pela árvore de dados e o ouro quando ele está na raiz. |
 | **Unity / .NET (BinaryFormatter)** | `.dat`, `.save`, `.sav`, `.bin` ou sem extensão | ⚠️ Experimental. Edição pela árvore de dados. Testado só com saves sintéticos, gerados por um programa .NET 8. |
 | **Godot 4** | `.cfg`, `.save`, `.sav`, `.dat` | ⚠️ Experimental. Testado só com saves sintéticos, gerados e relidos pelo Godot 4.8. Abre `ConfigFile` e arquivos de `store_var`; objetos aparecem só para leitura e arquivos criptografados não abrem. |
+| **GameMaker** | `.ini`, `.json`, `.sav` ou outra | ⚠️ Experimental. Testado só com saves sintéticos, feitos a partir do manual e do código do runtime HTML5, sem rodar o GameMaker. Abre os INI de `ini_open` pela árvore de dados e o JSON de `json_stringify` como JSON genérico. O texto de `ds_map_write` aparece sem ser interpretado, e `ds_map_secure_save` não abre. |
+| **INI genérico** | `.ini`, `.cfg` ou outra | ⚠️ Experimental. Só com números, `true`/`false` e textos entre aspas, todos dentro de uma seção. |
 
 Saves de qualquer um desses motores também abrem quando estão dentro de gzip, zlib ou base64 (ex.: um `.rvdata2` em gzip) e são gravados de volta do mesmo jeito.
 

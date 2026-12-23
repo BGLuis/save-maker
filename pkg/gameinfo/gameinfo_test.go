@@ -55,6 +55,22 @@ func TestInspectGodot(t *testing.T) {
 	}
 }
 
+func TestInspectGameMaker(t *testing.T) {
+	for _, name := range []string{"data.win", "assets/game.unx", "Contents/Resources/game.ios", "game.droid"} {
+		root := t.TempDir()
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("FORM"), 0o644)
+		info, err := Inspect(root)
+		if err != nil || info.Engine != "GameMaker" {
+			t.Errorf("%s: %q (%v)", name, info.Engine, err)
+		}
+		if len(info.Steps) != 0 {
+			t.Errorf("%s: o Slime não traduz jogos do GameMaker: %v", name, info.Steps)
+		}
+	}
+}
+
 func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"www/js/rpg_core.js", "www/save/file1.rpgsave", "www/img/a.rpgmvp"} {

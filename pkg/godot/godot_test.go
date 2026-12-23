@@ -218,7 +218,7 @@ func TestParseRefusesOtherText(t *testing.T) {
 		"a={1}", "a={1:}", "a=\"x", "a=\"\\", `a="\ud800"`, `a="\u12"`, "a=Vector2(1)", "a=Vector2(1, x)", "a=bool(1)", "a=-", "a=1e",
 		"a=PackedVector2Array(1)", "a=PackedByteArray(\"*\")", "a=Object(1)", "a=Resource()", "a=Array[int](1)", "a=nome",
 		"minha chave=1", "# nota\na=1", "\xef\xbb\xbfa=1", "ção=1", "a=1\x00", "\v\"=1", "a=\"\xff\"",
-		"[a]\nb=\"1\"\n", // também pode ser do GameMaker
+		"[a]\nb=\"1\"\n", "[a]\nb=1\nc=-2.5\nd=true\n", // qualquer INI pode ter estes valores
 	} {
 		if _, err := Parse([]byte(text)); !errors.Is(err, ErrNotGodot) {
 			t.Errorf("%q: %v", text, err)
@@ -226,6 +226,10 @@ func TestParseRefusesOtherText(t *testing.T) {
 	}
 	// A linha em branco depois da seção é do Godot.
 	mustParse(t, []byte("[a]\n\nb=\"1\"\n"))
+	// Estes valores só o Godot escreve assim.
+	for _, value := range []string{"Vector2(1, 2)", `&"a"`, "null", "inf", `"a \"b\""`, "\"a\nb\""} {
+		mustParse(t, []byte("[a]\nx=1\nb="+value+"\n"))
+	}
 }
 
 func TestParseRefusesDamagedBinary(t *testing.T) {

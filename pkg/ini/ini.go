@@ -17,10 +17,11 @@ type Entry struct {
 	Start, End   int // posição do valor nos dados
 }
 
-// Parse lista as chaves na ordem do arquivo. value recebe a posição do primeiro
-// caractere do valor, que pode ocupar várias linhas, e devolve a do fim. Linhas
-// que não são seção, chave ou comentário são um erro: o arquivo não é um INI.
-func Parse(data []byte, value func(start int) (end int, err error)) ([]Entry, error) {
+// Parse lista as chaves na ordem do arquivo. comments são os caracteres que começam
+// um comentário. value recebe a posição do primeiro caractere do valor, que pode
+// ocupar várias linhas, e devolve a do fim. Linhas que não são seção, chave ou
+// comentário são um erro: o arquivo não é um INI.
+func Parse(data []byte, comments string, value func(start int) (end int, err error)) ([]Entry, error) {
 	var out []Entry
 	section, pos := "", 0
 	fail := func(err error) ([]Entry, error) {
@@ -33,11 +34,11 @@ func Parse(data []byte, value func(start int) (end int, err error)) ([]Entry, er
 		if pos == len(data) {
 			return out, nil
 		}
-		switch data[pos] {
-		case ';':
+		switch {
+		case strings.IndexByte(comments, data[pos]) >= 0:
 			pos = lineEnd(data, pos)
 			continue
-		case '[':
+		case data[pos] == '[':
 			end := closing(data[:lineEnd(data, pos)], pos+1, ']')
 			if end < 0 {
 				return fail(errors.New("seção sem ]"))
@@ -77,7 +78,7 @@ func Parse(data []byte, value func(start int) (end int, err error)) ([]Entry, er
 		for pos < len(data) && isBlank(data[pos]) {
 			pos++
 		}
-		if pos < len(data) && data[pos] != '\n' && data[pos] != ';' {
+		if pos < len(data) && data[pos] != '\n' && strings.IndexByte(comments, data[pos]) < 0 {
 			return fail(errors.New("texto depois do fim do valor ou da seção"))
 		}
 	}
