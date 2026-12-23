@@ -62,12 +62,29 @@ type Variable struct {
 // ErrUnsupported indica que o formato não guarda ou não localiza o dado pedido.
 var ErrUnsupported = errors.New("este formato de save não oferece esse dado para edição")
 
+// Section é uma parte do save que as interfaces mostram em separado.
+type Section string
+
+// Os valores são os mesmos ids das seções da página (dist/app.js).
+const (
+	SectionItems     = Section(gamedb.Items)
+	SectionWeapons   = Section(gamedb.Weapons)
+	SectionArmors    = Section(gamedb.Armors)
+	SectionParty     = Section("party")
+	SectionSwitches  = Section("switches")
+	SectionVariables = Section("variables")
+)
+
 // Document é um save decodificado.
 type Document interface {
 	Engine() string
 	// Container descreve a compressão ou codificação do arquivo.
 	Container() string
 	Bytes() ([]byte, error)
+	// Missing lista as seções que o formato não guarda ou não localiza. Uma seção
+	// vazia que aceita edição não entra na lista: um save sem armas ainda pode
+	// ganhar uma.
+	Missing() []Section
 
 	Gold() (int, bool)
 	SetGold(value int) error

@@ -4,11 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"reflect"
 
 	"github.com/BGLuis/save-maker/pkg/library"
+	"github.com/BGLuis/save-maker/pkg/save"
 )
 
 func service(t *testing.T) (*Service, string) {
@@ -54,6 +56,53 @@ func TestEditSaveAndReopen(t *testing.T) {
 	}
 	if lib := s.Library(); len(lib.Recent) != 1 || lib.Games[0].Title != "Aventura" {
 		t.Errorf("%+v", lib)
+	}
+}
+
+type jsonTree struct {
+	save.Document
+	save.Tree
+}
+
+// treeDoc é um formato só de árvore: TreeOnly encobre os dados de RPG do JSON.
+type treeDoc struct {
+	save.TreeOnly
+	jsonTree
+}
+
+func TestTreeOnlyDocumentHidesRPGSections(t *testing.T) {
+	s, _ := service(t)
+	path := filepath.Join(t.TempDir(), "save.json")
+	os.WriteFile(path, []byte(`{"gold":5,"player":{"hp":12}}`), 0o644)
+	if _, err := s.Open(path, false); err != nil {
+		t.Fatal(err)
+	}
+	s.file.Doc = treeDoc{jsonTree: jsonTree{s.file.Doc, s.file.Doc.(save.Tree)}}
+	st := s.Current()
+	want := []save.Section{"items", "weapons", "armors", "party", "switches", "variables"}
+	if !reflect.DeepEqual(st.Missing, want) || !st.HasTree || st.HasGold {
+		t.Errorf("%+v", st)
+	}
+	// A página esconde a seção pelo id; com outro nome ela continuaria aparecendo.
+	js, _ := distFS.ReadFile("dist/app.js")
+	for _, id := range want {
+		if !strings.Contains(string(js), "['"+string(id)+"', '") {
+			t.Errorf("app.js não tem a seção %q", id)
+		}
+	}
+	if st, err := s.SetNode([]string{"player", "hp"}, "99"); err != nil || !st.Dirty {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if nodes, err := s.Children([]string{"player"}); err != nil || nodes[0].Value != "99" {
+		t.Errorf("%+v %v", nodes, err)
+	}
+}
+
+func TestMVShowsEverySection(t *testing.T) {
+	s, path := service(t)
+	st, err := s.Open(path, false)
+	if err != nil || len(st.Missing) > 0 || !st.HasTree || !st.HasGold {
+		t.Errorf("%+v %v", st, err)
 	}
 }
 

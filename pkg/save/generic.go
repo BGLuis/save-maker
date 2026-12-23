@@ -14,6 +14,26 @@ type genericDoc struct{ *jsonDoc }
 
 var goldKeys = []string{"_gold", "gold", "money", "credits", "coins"}
 
+func (d *genericDoc) Missing() []Section {
+	var out []Section
+	for _, kind := range gamedb.Kinds {
+		if d.root.Object(d.bagKey(kind)) == nil {
+			out = append(out, Section(kind))
+		}
+	}
+	for _, s := range []struct {
+		key     string
+		section Section
+	}{{"actors", SectionParty}, {"switches", SectionSwitches}, {"variables", SectionVariables}} {
+		switch field(d.root, s.key).(type) {
+		case *ojson.Array, *ojson.Object:
+		default:
+			out = append(out, s.section)
+		}
+	}
+	return out
+}
+
 func (d *genericDoc) goldNode() (*ojson.Object, string) {
 	for _, o := range []*ojson.Object{d.root, d.root.Object("party")} {
 		for _, k := range goldKeys {

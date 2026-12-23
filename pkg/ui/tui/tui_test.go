@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BGLuis/save-maker/pkg/library"
 	"github.com/BGLuis/save-maker/pkg/save"
@@ -27,6 +28,37 @@ func openModel(t *testing.T) (*Model, string) {
 
 var special = map[string]tea.KeyType{
 	"enter": tea.KeyEnter, "esc": tea.KeyEsc, "tab": tea.KeyTab, "down": tea.KeyDown, "ctrl+u": tea.KeyCtrlU, "ctrl+s": tea.KeyCtrlS, "ctrl+c": tea.KeyCtrlC,
+}
+
+type jsonTree struct {
+	save.Document
+	save.Tree
+}
+
+// treeDoc é um formato só de árvore: TreeOnly encobre os dados de RPG do JSON.
+type treeDoc struct {
+	save.TreeOnly
+	jsonTree
+}
+
+func (d treeDoc) Children(path []string) ([]save.Node, error) {
+	nodes, err := d.jsonTree.Children(path)
+	for i := range nodes {
+		nodes[i].ReadOnly = nodes[i].Key == "raw"
+	}
+	return nodes, err
+}
+
+func openTree(t *testing.T, text string) *Model {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "save.json")
+	os.WriteFile(path, []byte(text), 0o644)
+	lib, _ := library.Load(filepath.Join(dir, "library.json"))
+	m := New(lib, path)
+	m.file.Doc = treeDoc{jsonTree: jsonTree{m.file.Doc, m.file.Doc.(save.Tree)}}
+	m.refresh()
+	return m
 }
 
 func press(m *Model, keys ...string) (last tea.Cmd) {
@@ -98,6 +130,9 @@ func TestFilterAndToggleSwitch(t *testing.T) {
 
 func TestEveryTabFitsTheTerminal(t *testing.T) {
 	m, _ := openModel(t)
+	if len(m.tabs()) != len(tabNames) {
+		t.Fatalf("um save do MV tem todas as abas, mas só aparecem %v", m.tabs())
+	}
 	for _, size := range [][2]int{{120, 40}, {60, 15}} {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		for range tabNames {
@@ -106,5 +141,102 @@ func TestEveryTabFitsTheTerminal(t *testing.T) {
 			}
 			press(m, "tab")
 		}
+	}
+}
+
+func TestTreeTabEditsNestedValue(t *testing.T) {
+	m := openTree(t, `{"version":3,"player":{"name":"Ana","slots":[{"id":1},{"id":7,"raw":"00ff"}]}}`)
+	view := func(want string) {
+		t.Helper()
+		if !strings.Contains(m.View(), want) {
+			t.Fatalf("faltou %q em:\n%s", want, m.View())
+		}
+	}
+	for _, label := range []string{"Itens", "Grupo", "Switches", "Variáveis", "Passos", "Ações rápidas"} {
+		if strings.Contains(m.View(), label) {
+			t.Errorf("%s não existe neste formato e não deveria aparecer", label)
+		}
+	}
+	press(m, "tab", "down", "enter", "down", "enter", "down", "enter")
+	view("player › slots › 1")
+	press(m, "enter", "ctrl+u", "42", "enter")
+	view("42")
+	if !m.file.Dirty() {
+		t.Error("a edição não marcou o save como alterado")
+	}
+	press(m, "u")
+	if strings.Contains(m.View(), "42") || m.file.Dirty() {
+		t.Errorf("não desfez:\n%s", m.View())
+	}
+	press(m, "r")
+	view("42")
+
+	press(m, "down", "enter")
+	if m.mode != inputNone || m.current().name != "raw" {
+		t.Error("um nó só para leitura não pode abrir o campo de edição")
+	}
+
+	press(m, "esc")
+	if m.current().name != "1" {
+		t.Errorf("subir um nível deveria voltar ao nó aberto, e não a %q", m.current().name)
+	}
+	press(m, "esc", "esc")
+	if m.screen != screenEditor || len(m.path) != 0 || m.current().name != "player" {
+		t.Errorf("caminho %v, tela %d", m.path, m.screen)
+	}
+}
+
+func TestTreeListsWholeLevel(t *testing.T) {
+	m := openTree(t, `{"list":[`+strings.Repeat("0,", 4999)+`0]}`)
+	press(m, "tab", "enter")
+	if len(m.visible) != 5001 { // com a linha do caminho
+		t.Errorf("%d linhas", len(m.visible))
+	}
+}
+
+func TestTreeTextWithControlCharacters(t *testing.T) {
+	m := openTree(t, `{"text":"a\u001b[31m\nb"}`)
+	press(m, "tab")
+	if strings.Contains(m.View(), "\x1b[31m") {
+		t.Error("o texto do jogo não pode controlar o terminal")
+	}
+	press(m, "enter")
+	if m.mode != inputNone || !m.isError {
+		t.Error("o campo de uma linha apagaria as quebras do texto; esperava uma recusa")
+	}
+	press(m, "esc")
+	if m.screen != screenHome {
+		t.Error("na raiz da árvore, Esc volta ao início")
+	}
+}
+
+// Undo pode remover o nó aberto: o MV cria a bolsa de itens na primeira edição.
+func TestTreeSurvivesUndoOfOpenNode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.json")
+	os.WriteFile(path, []byte(`{"party":{"_gold":1}}`), 0o644)
+	lib, _ := library.Load(filepath.Join(dir, "library.json"))
+	m := New(lib, path)
+	if err := m.file.Edit(func(d save.Document) error { return d.SetItem("items", "1", 2) }); err != nil {
+		t.Fatal(err)
+	}
+	m.tab, m.path = tabTree, []string{"party", "_items"}
+	m.refresh()
+	press(m, "u")
+	if len(m.path) != 1 || m.current().name != "_gold" {
+		t.Errorf("caminho %v:\n%s", m.path, m.View())
+	}
+}
+
+func TestFitCutsHugeTextQuickly(t *testing.T) {
+	start := time.Now()
+	if got := fit(strings.Repeat("剣", 1<<20), 10); got != "剣剣剣剣…" {
+		t.Errorf("got %q", got)
+	}
+	if got := fit("texto", -5); got != "…" {
+		t.Errorf("terminal estreito demais: %q", got)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("levou %s", d)
 	}
 }

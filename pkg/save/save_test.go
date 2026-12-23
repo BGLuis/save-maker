@@ -336,7 +336,7 @@ func TestTreeEditsAnyValue(t *testing.T) {
 		t.Error("esperava erro")
 	}
 	nodes, _ := tree.Children([]string{"party", "list"})
-	want := []Node{{"0", "string", "a", 0}, {"1", "number", "5.5", 0}}
+	want := []Node{{Key: "0", Kind: "string", Value: "a"}, {Key: "1", Kind: "number", Value: "5.5"}}
 	if !reflect.DeepEqual(nodes, want) {
 		t.Errorf("got %+v", nodes)
 	}
@@ -412,6 +412,10 @@ func TestWolfHeuristics(t *testing.T) {
 	}
 	if g, ok := doc.Gold(); !ok || g != 3 {
 		t.Errorf("ouro %d %v", g, ok)
+	}
+	// O Wolf RPG não tem switches, e este jogo só dá nome à tabela de itens.
+	if got, want := doc.Missing(), []Section{SectionSwitches, SectionWeapons, SectionArmors, SectionParty}; !reflect.DeepEqual(got, want) {
+		t.Errorf("seções sem dados: %v, esperava %v", got, want)
 	}
 	want := []Item{{"0", "Poção", 500}, {"1", "Espada velha", -7}}
 	if got := doc.Items(gamedb.Items); !reflect.DeepEqual(got, want) {

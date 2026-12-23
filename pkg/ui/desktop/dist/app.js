@@ -18,6 +18,9 @@
   let catalog = false;
   let busy = false;
 
+  // has informa se o formato do save aberto oferece a seção.
+  const has = (id) => (id === 'tree' ? state.hasTree : !(state.missing || []).includes(id));
+
   // el cria elementos sem interpretar HTML: nomes vêm dos arquivos do jogo.
   function el(tag, props, ...children) {
     const node = document.createElement(tag);
@@ -103,7 +106,7 @@
   function chrome() {
     const nav = [['library', 'Biblioteca']];
     if (game) nav.push(['game', 'Ferramentas do jogo']);
-    if (state) nav.push(...SECTIONS.filter(([id]) => id !== 'tree' || state.hasTree));
+    if (state) nav.push(...SECTIONS.filter(([id]) => has(id)));
     $('nav').replaceChildren(...nav.map(([id, label]) => {
       const button = el('button', { onclick: () => go(id) }, label);
       if (id === section) button.setAttribute('aria-current', 'page');
@@ -238,11 +241,14 @@
         ...[1000, 100000].map((n) => el('button', { className: 'btn', onclick: () => apply(() => call('SetGold', state.gold + n), '', true) }, '+' + n.toLocaleString('pt-BR')))));
     }
     nodes.push(el('h3', {}, 'Save'), el('div', { className: 'card' }, facts([
-      ['Tempo de jogo', s.playtime || '—'], ['Passos', s.steps.toLocaleString('pt-BR')], ['Personagens', String((s.actors || []).length)],
+      ...(s.playtime || s.steps ? [['Tempo de jogo', s.playtime || '—'], ['Passos', s.steps.toLocaleString('pt-BR')]] : []),
+      ...(has('party') ? [['Personagens', String((s.actors || []).length)]] : []),
       ['Banco de dados do jogo', s.database || 'não encontrado: os nomes aparecem como números']])));
-    nodes.push(el('h3', {}, 'Ações rápidas'), el('div', { className: 'actions' },
-      quick('Curar o grupo', () => call('Quick', 'heal')), quick('Subir 5 níveis', () => call('Quick', 'level')), quick('Atributos em 999', () => call('Quick', 'stats')),
-      quick('Todos os itens × 99', () => call('UnlockAll', 'items', 99)), quick('Todas as armas × 1', () => call('UnlockAll', 'weapons', 1)), quick('Todas as armaduras × 1', () => call('UnlockAll', 'armors', 1))));
+    const actions = [
+      ['party', 'Curar o grupo', () => call('Quick', 'heal')], ['party', 'Subir 5 níveis', () => call('Quick', 'level')], ['party', 'Atributos em 999', () => call('Quick', 'stats')],
+      ['items', 'Todos os itens × 99', () => call('UnlockAll', 'items', 99)], ['weapons', 'Todas as armas × 1', () => call('UnlockAll', 'weapons', 1)], ['armors', 'Todas as armaduras × 1', () => call('UnlockAll', 'armors', 1)],
+    ].filter(([id]) => has(id));
+    if (actions.length) nodes.push(el('h3', {}, 'Ações rápidas'), el('div', { className: 'actions' }, ...actions.map(([, label, work]) => quick(label, work))));
     return { nodes };
   }
 
@@ -340,7 +346,8 @@
           list.append(el('li', {}, details));
         } else {
           list.append(el('li', { className: 'leaf' }, el('span', { className: 'mono' }, n.key), el('input', {
-            type: 'text', className: 'mono', value: n.value, 'aria-label': at.join('.'),
+            type: 'text', className: 'mono', value: n.value, readOnly: n.readOnly, 'aria-label': at.join('.'),
+            title: n.readOnly ? 'Somente leitura' : '',
             onchange: (e) => apply(() => call('SetNode', at, e.target.value)),
           })));
         }

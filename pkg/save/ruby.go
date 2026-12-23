@@ -39,6 +39,7 @@ func openRuby(data []byte, engine string, db *gamedb.DB) (Document, error) {
 
 func (d *rubyDoc) Engine() string            { return d.engine }
 func (d *rubyDoc) Container() string         { return "Ruby Marshal 4.8" }
+func (d *rubyDoc) Missing() []Section        { return nil }
 func (d *rubyDoc) Bytes() ([]byte, error)    { return marshal.WriteAll(d.docs) }
 func (d *rubyDoc) snapshot() ([]byte, error) { return d.Bytes() }
 
