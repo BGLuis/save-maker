@@ -102,7 +102,7 @@ cat > "$NEMO_DIR/rpg-save-editor-cli.nemo_action" <<EOF
 [Nemo Action]
 Name=Editar no Terminal (Save Maker CLI)
 Comment=Abre o save no terminal interativo
-Exec=x-terminal-emulator -e "$CLI_WRAPPER --interactive %F"
+Exec=x-terminal-emulator -e $CLI_WRAPPER --interactive %F
 Icon-Name=utilities-terminal
 Selection=any
 Extensions=rpgsave;rmmzsave;rvdata2;rvdata;rxdata;lsd;es3;json;sav;dat;
@@ -122,7 +122,7 @@ chmod +x "$NAUTILUS_DIR/Editar Save (RPG Maker GUI)"
 
 cat > "$NAUTILUS_DIR/Editar Save no Terminal (CLI)" <<EOF
 #!/usr/bin/env bash
-x-terminal-emulator -e "$CLI_WRAPPER --interactive \"\$1\"" || gnome-terminal -- "$CLI_WRAPPER" --interactive "\$1" || konsole -e "$CLI_WRAPPER" --interactive "\$1"
+x-terminal-emulator -e "$CLI_WRAPPER" --interactive "\$1" || gnome-terminal -- "$CLI_WRAPPER" --interactive "\$1" || konsole -e "$CLI_WRAPPER" --interactive "\$1"
 EOF
 chmod +x "$NAUTILUS_DIR/Editar Save no Terminal (CLI)"
 
