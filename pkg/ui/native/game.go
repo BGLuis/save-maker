@@ -59,24 +59,40 @@ func cardNote(c *ui.Context, s string) { ui.Text(c, s).FontSize(13) }
 func (a *app) stepCard(c *ui.Context, p palette) {
 	j := &a.job
 	icon := iconPackage
-	if j.step == decryptStep {
+	switch j.step {
+	case decryptStep:
 		icon = iconEye
+	case encryptStep:
+		icon = iconShield
 	}
 	switch j.state {
 	case working:
 		a.workingCard(c, p, icon)
 	case finished:
-		title := "Tudo para fora"
-		if j.step == decryptStep {
+		title, after, folder := "Tudo para fora", "Os originais continuam no lugar.", j.out
+		switch j.step {
+		case decryptStep:
 			title = "Tudo decifrado"
+		case encryptStep:
+			title, after = "Tudo cifrado", "Só os cifrados estão lá: copie-os sobre o jogo para usar. O jogo não mudou."
+		case importStep:
+			title, after, folder = "Save importado", "", filepath.Dir(j.out)
+			if j.kept {
+				after = "O anterior ficou na cópia .bak."
+			}
 		}
 		cardTitle(c, p, iconCheck, title)
-		cardCount(c, j.done, plural(j.done, "arquivo pronto", "arquivos prontos"), nil)
+		if j.step != importStep {
+			cardCount(c, j.done, plural(j.done, "arquivo pronto", "arquivos prontos"), nil)
+		}
 		home, _ := os.UserHomeDir()
-		ui.Text(c, "Em "+library.Printable(tilde(j.out, home))+". Os originais continuam no lugar.").FontSize(13).MaxLines(3)
+		ui.Text(c, strings.TrimSpace("Em "+library.Printable(tilde(j.out, home))+". "+after)).FontSize(13).MaxLines(5)
 		cardButtons(c, func() {
+			if j.step == importStep && outlineButton(c, p, "Abrir", iconFile).Clicked() {
+				a.open(j.out)
+			}
 			if outlineButton(c, p, "Abrir pasta", iconFolder).Clicked() {
-				a.openFolder(j.out)
+				a.openFolder(folder)
 			}
 			if a.stepsLeft() > 0 && outlineButton(c, p, "Próximo passo", nil).Clicked() {
 				j.state = ready
@@ -90,7 +106,7 @@ func (a *app) stepCard(c *ui.Context, p palette) {
 				a.run(j.step, j.inPlace)
 			}
 			// Pular deixa o passo para quando o jogo for aberto de novo.
-			others := a.stepsLeft() > 1
+			others := a.stepsLeft() > 1 || a.stepsLeft() == 1 && !slices.Contains(j.queue, j.step)
 			if others && outlineButton(c, p, "Próximo passo", nil).Clicked() {
 				j.drop(j.step)
 				j.state = ready
@@ -143,7 +159,7 @@ func (a *app) readyCard(c *ui.Context, p palette) {
 func (a *app) workingCard(c *ui.Context, p palette, icon *ui.SVG) {
 	j := &a.job
 	title := "Mastigando " + library.Printable(filepath.Base(j.step))
-	if j.step == decryptStep {
+	if j.step == decryptStep || j.step == encryptStep {
 		title = "Mastigando imagens e áudios"
 	}
 	cardTitle(c, p, icon, title)
@@ -193,6 +209,10 @@ func (a *app) gameCards(c *ui.Context, p palette, info *gameinfo.Info, width flo
 			content.Opacity(content.Keyframes("in", []ui.Keyframe{{}, {At: 60e6}, {At: 320e6, Value: 1}}))
 			content.Children(func() { a.stepCard(c, p) })
 		})
+		if a.job.reveal {
+			a.job.reveal = false
+			card.ScrollIntoView()
+		}
 		if width >= sideBySide {
 			card.Grow(1).Basis(0)
 		} else {

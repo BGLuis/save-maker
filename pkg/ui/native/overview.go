@@ -334,6 +334,31 @@ func grid(c *ui.Context, n, cols int, cell func(i int)) {
 	})
 }
 
+// actionCard é o cartão clicável com ícone, título e uma linha de explicação.
+// off é o cartão desativado. O MyGo o pinta pela metade, por isso a explicação,
+// que diz o motivo, usa a tinta mais forte.
+func actionCard(c *ui.Context, p palette, title, text string, icon *ui.SVG, bg, fg ui.Color, off bool) ui.Element {
+	b := button(c.Key(title), title, p.surface, p.hover).Grow(1).MinHeight(72).Padding(12, 16, 12, 20).Gap(14).
+		Radius(12).Border(1, p.border).Justify(ui.Start)
+	b.Children(func() {
+		chip(c, icon, 36, bg, fg)
+		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+			name, note := p.text, p.secondary
+			if off {
+				name, note = note, name
+			}
+			ui.Text(c, title).FontWeight(500).TextColor(name)
+			ui.Text(c, text).FontSize(12).TextColor(note).MaxLines(3)
+		})
+		arrow := p.muted
+		if off {
+			arrow = ui.Transparent
+		}
+		ui.Icon(c, iconRight).FontSize(16).TextColor(arrow)
+	})
+	return b
+}
+
 func (a *app) actions(c *ui.Context, p palette, width float32) {
 	cards := a.quickCards(p)
 	if len(cards) == 0 {
@@ -349,17 +374,7 @@ func (a *app) actions(c *ui.Context, p palette, width float32) {
 	})
 	grid(c, len(cards), cols, func(i int) {
 		q := cards[i]
-		b := button(c.Key(q.title), q.title, p.surface, p.hover).Grow(1).MinHeight(72).Padding(12, 16, 12, 20).Gap(14).
-			Radius(12).Border(1, p.border).Justify(ui.Start)
-		b.Children(func() {
-			chip(c, q.icon, 36, q.bg, q.fg)
-			ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-				ui.Text(c, q.title).FontWeight(500)
-				ui.Text(c, q.text).FontSize(12).TextColor(p.secondary).MaxLines(3)
-			})
-			ui.Icon(c, iconRight).FontSize(16).TextColor(p.muted)
-		})
-		if b.Clicked() {
+		if actionCard(c, p, q.title, q.text, q.icon, q.bg, q.fg, false).Clicked() {
 			a.quickly(c, q.done, q.run)
 		}
 	})

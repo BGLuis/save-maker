@@ -23,8 +23,13 @@ const (
 )
 
 // decryptStep marca, na fila, a decifragem; os outros passos são o caminho do
-// pacote a extrair.
-const decryptStep = ""
+// pacote a extrair. encryptStep e importStep só vêm dos cartões das ferramentas,
+// e o NUL impede que se confundam com um caminho.
+const (
+	decryptStep = ""
+	encryptStep = "\x00cifrar"
+	importStep  = "\x00importar"
+)
 
 const (
 	progressEvery = 100 * time.Millisecond
@@ -43,6 +48,10 @@ type job struct {
 	done, total int
 	file        string
 	out, err    string
+	kept        bool // a importação trocou um arquivo e deixou a cópia .bak
+
+	found  toolScan // o que as ferramentas acharam no disco
+	reveal bool     // traz o cartão grande para a tela no próximo quadro
 
 	id    int // distingue um trabalho do anterior
 	beats int // avisos de progresso recebidos
@@ -51,8 +60,9 @@ type job struct {
 	shut  bool // a boca está fechada, mastigando
 }
 
+// newJob lê o disco: chame fora da thread da janela.
 func newJob(info *gameinfo.Info) job {
-	var j job
+	j := job{found: scanTools(info)}
 	for _, a := range info.Archives {
 		j.queue = append(j.queue, a.Path)
 	}
@@ -77,8 +87,11 @@ func (j *job) drop(step string) {
 
 // status descreve o trabalho em andamento.
 func (j *job) status() string {
-	if j.step == decryptStep {
+	switch j.step {
+	case decryptStep:
 		return "Decifrando imagens e áudios"
+	case encryptStep:
+		return "Cifrando imagens e áudios"
 	}
 	return "Desempacotando " + library.Printable(filepath.Base(j.step))
 }
@@ -106,11 +119,15 @@ func (a *app) run(step string, inPlace bool) {
 	// Um arquivo ainda em exame não pode trocar o jogo no meio do trabalho.
 	a.giveUp()
 	a.chew(resting)
-	a.job = job{queue: a.job.queue, state: working, step: step, inPlace: inPlace, id: a.job.id + 1}
-	if step == decryptStep {
+	a.job = job{queue: a.job.queue, found: a.job.found, state: working, step: step, inPlace: inPlace, id: a.job.id + 1}
+	switch step {
+	case decryptStep:
 		a.job.total = a.info.Encrypted
+	case encryptStep:
+		a.job.total = a.job.found.plain
 	}
-	id, root := a.job.id, a.info.Root
+	id, info, found := a.job.id, a.info, a.job.found
+	root := info.Root
 	// update entrega fn à janela, se o trabalho ainda for este.
 	update := func(fn func()) {
 		a.post(func() {
@@ -134,7 +151,12 @@ func (a *app) run(step string, inPlace bool) {
 		var files int
 		var out string
 		var err error
-		if step == decryptStep {
+		switch step {
+		case encryptStep:
+			var res assets.Result
+			res, err = encrypt(info, found.from, progress)
+			files, out = res.Files, res.Out
+		case decryptStep:
 			opt := assets.Options{Progress: progress}
 			if !inPlace {
 				opt.Out = root + "_decifrado"
@@ -142,13 +164,15 @@ func (a *app) run(step string, inPlace bool) {
 			var res assets.Result
 			res, err = assets.DecryptAll(root, opt)
 			files, out = res.Files, res.Out
-		} else {
+		default:
 			var res []unpack.Result
 			if res, err = unpack.Unpack(step, "", progress); err == nil {
 				files, out = res[0].Files, res[0].Out
 			}
 		}
+		rescan := scanTools(info)
 		update(func() {
+			a.job.found = rescan
 			if err != nil {
 				a.job.state, a.job.err = failed, library.Printable(err.Error())
 				return

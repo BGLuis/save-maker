@@ -214,17 +214,34 @@ func EncryptAll(root string, mz bool, opt Options) (Result, error) {
 		if rel, _ := filepath.Rel(root, path); info.IsDir() && !readEncrypted(rel, mz) {
 			return ""
 		}
-		ext := filepath.Ext(path)
-		for _, f := range formats {
-			if strings.EqualFold(ext, f.plain) {
-				if mz {
-					return strings.TrimSuffix(path, ext) + f.mz
-				}
-				return strings.TrimSuffix(path, ext) + f.mv
-			}
-		}
-		return ""
+		return encryptedName(path, mz)
 	}, func(_ string, data, key []byte) ([]byte, error) { return Encrypt(data, key), nil })
+}
+
+// Encryptable conta os arquivos que EncryptAll cifraria na pasta root.
+func Encryptable(root string, mz bool) int {
+	n := 0
+	// Uma pasta ilegível conta como vazia; EncryptAll é quem informa o erro.
+	_ = walk(root, func(path string) error {
+		if rel, _ := filepath.Rel(root, path); readEncrypted(rel, mz) && encryptedName(path, mz) != "" {
+			n++
+		}
+		return nil
+	})
+	return n
+}
+
+func encryptedName(path string, mz bool) string {
+	ext := filepath.Ext(path)
+	for _, f := range formats {
+		if strings.EqualFold(ext, f.plain) {
+			if mz {
+				return strings.TrimSuffix(path, ext) + f.mz
+			}
+			return strings.TrimSuffix(path, ext) + f.mv
+		}
+	}
+	return ""
 }
 
 // readEncrypted informa se o motor decifra o arquivo ao carregar. Fora de img/ e

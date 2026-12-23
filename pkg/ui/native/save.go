@@ -225,8 +225,9 @@ func (a *app) open(path string) {
 			reply(func() { a.chew(biting) })
 			info, err := gameinfo.Inspect(path)
 			var slots []library.Slot
+			var next job
 			if err == nil {
-				slots = library.Slots(info.Root)
+				slots, next = library.Slots(info.Root), newJob(&info)
 			}
 			reply(func() {
 				if err != nil {
@@ -236,7 +237,7 @@ func (a *app) open(path string) {
 				}
 				a.next = func() {
 					a.info, a.slots, a.screen = &info, slots, gameView
-					a.job = newJob(a.info)
+					a.job = next
 				}
 			})
 			return
@@ -362,6 +363,12 @@ func (a *app) saveTo(dst string) bool {
 		return false
 	}
 	d.justSaved, d.modified = true, modTime(d.f.Path)
+	a.readSlots()
+	return true
+}
+
+// readSlots relê, sem travar a janela, os saves do jogo aberto.
+func (a *app) readSlots() {
 	if a.info != nil {
 		root := a.info.Root
 		go func() {
@@ -373,7 +380,6 @@ func (a *app) saveTo(dst string) bool {
 			})
 		}()
 	}
-	return true
 }
 
 func (a *app) export() {

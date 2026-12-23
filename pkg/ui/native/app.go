@@ -62,6 +62,8 @@ type app struct {
 	// message e saveDialog bloqueiam até a resposta: chame fora da thread da janela.
 	message    func(mygo.MessageOptions) (button int, err error)
 	saveDialog func(title, path string) (string, error)
+	// jsonDialog escolhe o JSON a importar; bloqueia como os acima.
+	jsonDialog func() (string, error)
 
 	job job
 
@@ -97,6 +99,7 @@ func newApp(lib *library.Library, settingsPath string) *app {
 		saveDialog: func(title, path string) (string, error) {
 			return mygo.Dialog.Save(mygo.SaveDialogOptions{Title: title, DefaultPath: path})
 		},
+		jsonDialog: pickJSON,
 	}
 }
 
