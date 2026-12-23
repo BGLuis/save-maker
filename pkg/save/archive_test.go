@@ -201,6 +201,7 @@ func TestArchiveHoldsAnyFormat(t *testing.T) {
 			tarOf(t, other, archived{"Save01.rvdata2", read(fixtures + "sample.rvdata2")})},
 		{"a.zip", "RPG Maker 2000/2003", `ZIP "Save01.lsd" + LCF`, zipOf(t, other, archived{"Save01.lsd", read("testdata/Save01.lsd")})},
 		{"a.zip", engineES3, `ZIP "SaveFile.es3" + JSON`, zipOf(t, other, archived{"SaveFile.es3", read("testdata/easysave.es3")})},
+		{"a.zip", "Unity/.NET (BinaryFormatter)", `ZIP "save.bin" + NRBF`, zipOf(t, other, archived{"save.bin", read(nrbfSample)})},
 		{"a.zip", "Wolf RPG Editor", `ZIP "a.sav" + XOR`, zipOf(t, archived{"a.sav", read("../wolf/testdata/v60.sav")}, other)},
 		{"a.tar.gz", "RPG Maker MV/MZ", `gzip + TAR "a.dat" + zlib + JSON`,
 			wrapIn(t, "gzip", tarOf(t, other, archived{"a.dat", string(wrapIn(t, "zlib", []byte(archivedSave)))}))},

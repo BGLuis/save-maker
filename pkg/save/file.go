@@ -11,12 +11,13 @@ import (
 
 	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/nrbf"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 )
 
 // Extensions são as extensões de save reconhecidas.
-var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz"}
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin"}
 
 const maxUndo = 30
 
@@ -129,10 +130,13 @@ var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, 
 var rubyHeader = []byte{4, 8}
 
 func signed(data []byte) bool {
-	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader)
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data)
 }
 
 func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
+	if nrbf.HasHeader(data) {
+		return openNRBF(data, box)
+	}
 	if bytes.HasPrefix(data, lsdHeader) || ext == ".lsd" {
 		return openLSD(data, box, db)
 	}
