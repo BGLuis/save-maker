@@ -10,7 +10,7 @@ type jawMatch struct{}
 func (a *app) jawCard(c *ui.Context, p palette, shape jawShape, over bool, content func()) ui.Element {
 	lift, gap, shown := a.jawPose(c.Now().Sub(a.since), over)
 	move := snap
-	if a.mouth == biting || a.mouth == swallowed || a.mouth == spitting {
+	if a.mouth != resting && a.mouth != tasting || a.job.state == working {
 		move = bite
 	}
 	if c.Preferences().ReduceMotion {

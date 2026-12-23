@@ -2,72 +2,171 @@ package native
 
 import (
 	"cmp"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/BGLuis/save-maker/pkg/gameinfo"
 	"github.com/BGLuis/save-maker/pkg/library"
 	"github.com/egoist/mygo/ui"
 )
 
-// nextSteps são os passos de info que esta janela mostra: os de pacotes, cifrados
-// e saves. Os demais ficam de fora.
-func nextSteps(info *gameinfo.Info) []string {
-	n := len(info.Archives)
-	if info.Encrypted > 0 {
-		n++
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
 	}
-	if info.Saves > 0 {
-		n++
-	}
-	return info.Steps[:min(n, len(info.Steps))]
+	return many
 }
 
-type advice struct {
-	icon                 *ui.SVG
-	title                string
-	count                int
-	unit, command, after string
+// stepsLeft conta o que ainda há para fazer no jogo aberto.
+func (a *app) stepsLeft() int {
+	n := len(a.job.queue)
+	if a.info.Saves > 0 {
+		n++
+	}
+	return n
 }
 
-// nextStep escolhe o que fazer primeiro: pacotes, depois cifrados, depois saves.
-func nextStep(info *gameinfo.Info) advice {
-	// command tira o comando do texto de um passo, "Ação: comando".
-	command := func() string {
-		if steps := nextSteps(info); len(steps) > 0 {
-			_, cmd, _ := strings.Cut(steps[0], ": ")
-			return library.Printable(cmd)
+// cardTitle é a primeira linha do cartão: o ícone e o que ele anuncia.
+func cardTitle(c *ui.Context, p palette, icon *ui.SVG, title string) {
+	ui.Row(c).Gap(10).Children(func() {
+		ui.Row(c).Size(32, 32).Shrink(0).Radius(8).Center().Background(over(p.raised, p.goldSubtle)).Children(func() {
+			ui.Icon(c, icon).FontSize(16).TextColor(p.goldText)
+		})
+		heading(c, title, 15).Shrink(1).MaxLines(2)
+	})
+}
+
+// cardCount é o número grande do cartão; extra vem na mesma linha.
+func cardCount(c *ui.Context, n int, unit string, extra func()) {
+	ui.Row(c).Wrap().AlignItems(ui.Baseline).Gap(10).Children(func() {
+		heading(c, number(n), 34)
+		ui.Text(c, unit)
+		if extra != nil {
+			extra()
 		}
-		return ""
+	})
+}
+
+func cardButtons(c *ui.Context, buttons func()) {
+	ui.Row(c).Wrap().Gap(8).Children(buttons)
+}
+
+func cardNote(c *ui.Context, s string) { ui.Text(c, s).FontSize(13) }
+
+// stepCard monta o conteúdo do cartão: o próximo passo ou o trabalho.
+func (a *app) stepCard(c *ui.Context, p palette) {
+	j := &a.job
+	icon := iconPackage
+	if j.step == decryptStep {
+		icon = iconEye
 	}
-	plural := func(n int, one, many string) string {
-		if n == 1 {
-			return one
+	switch j.state {
+	case working:
+		a.workingCard(c, p, icon)
+	case finished:
+		title := "Tudo para fora"
+		if j.step == decryptStep {
+			title = "Tudo decifrado"
 		}
-		return many
+		cardTitle(c, p, iconCheck, title)
+		cardCount(c, j.done, plural(j.done, "arquivo pronto", "arquivos prontos"), nil)
+		home, _ := os.UserHomeDir()
+		ui.Text(c, "Em "+library.Printable(tilde(j.out, home))+". Os originais continuam no lugar.").FontSize(13).MaxLines(3)
+		cardButtons(c, func() {
+			if outlineButton(c, p, "Abrir pasta", iconFolder).Clicked() {
+				a.openFolder(j.out)
+			}
+			if a.stepsLeft() > 0 && outlineButton(c, p, "Próximo passo", nil).Clicked() {
+				j.state = ready
+			}
+		})
+	case failed:
+		cardTitle(c, p, icon, "Não deu para mastigar")
+		ui.Text(c, j.err).FontSize(13).MaxLines(5).Selectable()
+		cardButtons(c, func() {
+			if outlineButton(c, p, "Tentar de novo", nil).Clicked() {
+				a.run(j.step, j.inPlace)
+			}
+			// Pular deixa o passo para quando o jogo for aberto de novo.
+			others := a.stepsLeft() > 1
+			if others && outlineButton(c, p, "Próximo passo", nil).Clicked() {
+				j.drop(j.step)
+				j.state = ready
+			}
+		})
+	default:
+		a.readyCard(c, p)
 	}
+}
+
+func (a *app) readyCard(c *ui.Context, p palette) {
+	info := a.info
 	switch {
-	case len(info.Archives) > 0:
-		n := len(info.Archives)
-		return advice{iconPackage, "Próximo passo: desempacotar", n, plural(n, "pacote no jogo", "pacotes no jogo"), command(),
-			plural(n, "Rode o comando no terminal. O pacote original continua no lugar.",
-				"Rode o comando no terminal e repita para os outros pacotes.")}
-	case info.Encrypted > 0:
-		return advice{iconEye, "Próximo passo: decifrar", info.Encrypted,
-			plural(info.Encrypted, "imagem ou áudio cifrado", "imagens e áudios cifrados"), command(),
-			"Depois disso, os arquivos abrem em qualquer programa."}
+	case a.job.packages() > 0:
+		pkg, n := a.job.queue[0], a.job.packages()
+		cardTitle(c, p, iconPackage, "Próximo passo: desempacotar")
+		cardCount(c, n, plural(n, "pacote no jogo", "pacotes no jogo"), nil)
+		cardButtons(c, func() {
+			if outlineButton(c, p, "Desempacotar "+library.Printable(filepath.Base(pkg)), nil).MaxWidthPercent(100).Clicked() {
+				a.run(pkg, false)
+			}
+		})
+		cardNote(c, "O pacote original continua no lugar.")
+	case len(a.job.queue) > 0:
+		cardTitle(c, p, iconEye, "Próximo passo: decifrar")
+		cardCount(c, info.Encrypted, plural(info.Encrypted, "imagem ou áudio cifrado", "imagens e áudios cifrados"), nil)
+		cardButtons(c, func() {
+			if outlineButton(c, p, "Decifrar para outra pasta", nil).Clicked() {
+				a.run(decryptStep, false)
+			}
+			if outlineButton(c, p, "Decifrar dentro do jogo", nil).Clicked() {
+				a.run(decryptStep, true)
+			}
+		})
+		cardNote(c, "Dentro do jogo, os cifrados são mantidos e o System.json é ajustado, com cópia .bak.")
 	case info.Saves > 0:
-		return advice{iconSave, "Próximo passo: editar um save", info.Saves,
-			plural(info.Saves, "save encontrado", "saves encontrados"), "", editorMissing}
+		cardTitle(c, p, iconSave, "Próximo passo: editar um save")
+		cardCount(c, info.Saves, plural(info.Saves, "save encontrado", "saves encontrados"), nil)
+		cardNote(c, editorMissing)
+	default:
+		cardTitle(c, p, iconCheck, "Nada a fazer por aqui")
+		cardNote(c, "Não há pacotes, arquivos cifrados nem saves neste jogo.")
 	}
-	return advice{icon: iconCheck, title: "Nada a fazer por aqui",
-		after: "Não há pacotes, arquivos cifrados nem saves neste jogo."}
+}
+
+func (a *app) workingCard(c *ui.Context, p palette, icon *ui.SVG) {
+	j := &a.job
+	title := "Mastigando " + library.Printable(filepath.Base(j.step))
+	if j.step == decryptStep {
+		title = "Mastigando imagens e áudios"
+	}
+	cardTitle(c, p, icon, title)
+	// O total de um pacote só se sabe no primeiro aviso de progresso.
+	unit, part := "arquivos", float32(0)
+	if j.total > 0 {
+		unit = "de " + number(j.total) + plural(j.total, " arquivo", " arquivos")
+		part = float32(j.done) / float32(j.total)
+	}
+	cardCount(c, j.done, unit, func() {
+		ui.Row(c).Padding(1, 8).Radius(11).Background(over(p.raised, p.successSubtle)).Children(func() {
+			ui.Text(c, number(int(part*100))+"%").FontSize(13).FontWeight(500).TextColor(p.success)
+		})
+	})
+	// A chave faz a barra de um trabalho novo começar vazia.
+	ui.Box(c.Key(j.id)).Height(20).Shrink(0).Padding(4).Radius(6).Background(p.onGold).
+		Role(ui.RoleProgress).Label(j.status()).Range(0, 1, float64(part)).Children(func() {
+		fill := ui.Box(c).Height(12).Radius(3).Background(p.gold)
+		shown := fill.AnimateTo("bar", part, ui.Animation{Spring: ui.SpringOptions{Duration: snap.Spring.Duration}})
+		fill.WidthPercent(100 * min(max(shown, 0), 1))
+	})
+	ui.Text(c, library.Printable(j.file)).Font(mono).FontSize(13).SingleLine()
 }
 
 // sideBySide é a largura da janela a partir da qual o diagnóstico cabe ao lado.
 const sideBySide = 1100
 
-func (a *app) gameScreen(c *ui.Context, p palette, over bool) {
+func (a *app) gameScreen(c *ui.Context, p palette, fileOver bool) {
 	info := a.info
 	width, _ := c.Size()
 	body := ui.Column(c).Padding(24, 28).Gap(20).AlignItems(ui.Stretch)
@@ -75,36 +174,17 @@ func (a *app) gameScreen(c *ui.Context, p palette, over bool) {
 		body.Row().AlignItems(ui.Start)
 	}
 	body.Children(func() {
-		step := nextStep(info)
-		card := a.jawCard(c.Key(info.Root), p, gameJaw, over, func() {
+		card := a.jawCard(c.Key(info.Root), p, gameJaw, fileOver, func() {
 			content := ui.Column(c).MinHeight(240-gameJaw.teeth).Margin(0, 0, gameJaw.teeth, 0).Padding(20).Gap(12)
 			// O cartão vem do da tela inicial; o texto espera ele chegar perto.
 			content.Opacity(content.Keyframes("in", []ui.Keyframe{{}, {At: 60e6}, {At: 320e6, Value: 1}}))
-			content.Children(func() {
-				ui.Row(c).Gap(10).Children(func() {
-					ui.Row(c).Size(32, 32).Radius(8).Center().Background(p.raised).Children(func() {
-						ui.Row(c).Size(32, 32).Radius(8).Center().Background(p.goldSubtle).Children(func() {
-							ui.Icon(c, step.icon).FontSize(16).TextColor(p.goldText)
-						})
-					})
-					heading(c, step.title, 15).Shrink(1)
-				})
-				if step.count > 0 {
-					ui.Row(c).Wrap().AlignItems(ui.Baseline).Gap(10).Children(func() {
-						heading(c, number(step.count), 34)
-						ui.Text(c, step.unit)
-					})
-				}
-				if step.command != "" {
-					ui.Box(c).Padding(8, 12).Radius(8).Background(p.raised).Border(1, p.borderStrong).Children(func() {
-						ui.Text(c, step.command).Font(mono).FontSize(13).TextColor(p.text).Selectable().SelectionColor(p.gold.Alpha(0.35))
-					})
-				}
-				ui.Text(c, step.after).FontSize(13)
-			})
+			content.Children(func() { a.stepCard(c, p) })
 		})
 		if width >= sideBySide {
 			card.Grow(1).Basis(0)
+		} else {
+			// Espaço para a arcada de baixo, que cobriria o diagnóstico.
+			card.Margin(0, 0, 16+lowerJawSize-gameJaw.teeth-8, 0)
 		}
 		panel := ui.Column(c).Shrink(0).Padding(20, 20, 8, 20).Radius(12).Background(p.surface).Border(1, p.border)
 		if width >= sideBySide {

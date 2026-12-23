@@ -28,6 +28,7 @@ const (
 	biting          // fechou num jogo, que está sendo examinado
 	swallowed       // a tela do jogo apareceu
 	spitting        // não é de jogo
+	chomping        // mordida de um trabalho que terminou
 )
 
 const (
@@ -45,8 +46,10 @@ type app struct {
 	colors       fade
 
 	// post roda fn na thread da janela.
-	post    func(fn func())
-	pending int // arquivos ainda sendo examinados
+	post     func(fn func())
+	openPath func(path string) error
+
+	job job
 
 	info, next *gameinfo.Info // o jogo na tela e o que está para entrar
 	mouth      mouth
@@ -64,6 +67,7 @@ func newApp(lib *library.Library, settingsPath string) *app {
 	return &app{
 		lib: lib, svc: desktop.NewService(lib, ""),
 		settingsPath: settingsPath, settings: loadSettings(settingsPath),
+		openPath: mygo.Shell.OpenPath,
 	}
 }
 
@@ -80,6 +84,24 @@ func Run(lib *library.Library, path string) error {
 			Content: ui.View(a.view),
 		})
 		a.post = win.Update
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if a.job.state != working {
+				return
+			}
+			e.PreventDefault()
+			// O diálogo bloqueia até a resposta, e este ouvinte roda na thread da
+			// janela.
+			go func() {
+				r, err := mygo.Dialog.Message(mygo.MessageOptions{
+					Parent: win, Type: mygo.MessageWarning, Title: "Mimic RPG",
+					Message: "O Mimic ainda está mastigando. Sair agora deixa a pasta de destino incompleta.",
+					Buttons: []string{"Continuar trabalhando", "Sair mesmo assim"}, DestructiveButtons: []int{1},
+				})
+				if err == nil && r.Button == 1 {
+					win.Destroy()
+				}
+			}()
+		})
 		if path != "" {
 			a.open(path)
 		}
@@ -91,17 +113,17 @@ func (a *app) chew(m mouth) { a.mouth, a.since = m, time.Time{} }
 
 // open trata path como um arquivo solto na janela.
 func (a *app) open(path string) {
+	if a.job.state == working {
+		a.notice = "Espere o Mimic terminar de mastigar."
+		return
+	}
 	a.request++
 	id := a.request
 	a.next = nil
 	a.chew(tasting)
-	a.pending++
 	// reply entrega o resultado à janela, a menos que já haja um pedido novo.
-	reply := func(last bool, fn func()) {
+	reply := func(fn func()) {
 		a.post(func() {
-			if last {
-				a.pending--
-			}
 			if id == a.request {
 				fn()
 			}
@@ -110,9 +132,9 @@ func (a *app) open(path string) {
 	name := library.Printable(filepath.Base(path))
 	go func() {
 		if a.svc.IsGame(path) {
-			reply(false, func() { a.chew(biting) })
+			reply(func() { a.chew(biting) })
 			info, err := gameinfo.Inspect(path)
-			reply(true, func() {
+			reply(func() {
 				if err != nil {
 					a.chew(resting)
 					a.notice = "Não consegui examinar " + name + ": " + library.Printable(err.Error())
@@ -123,7 +145,7 @@ func (a *app) open(path string) {
 			return
 		}
 		_, err := save.Open(path)
-		reply(true, func() {
+		reply(func() {
 			switch {
 			case err == nil:
 				a.chew(resting)
@@ -161,7 +183,7 @@ func (a *app) pick(dialog func() (string, error)) {
 
 func (a *app) home() {
 	a.request++
-	a.info, a.next = nil, nil
+	a.info, a.next, a.job = nil, nil, job{}
 	a.chew(resting)
 }
 
@@ -177,7 +199,7 @@ func (a *app) advance(c *ui.Context) {
 	now := c.Now()
 	if a.since.IsZero() {
 		a.since = now
-		if a.mouth == biting {
+		if a.mouth == biting || a.mouth == chomping {
 			a.logoBite = now
 		}
 	}
@@ -194,10 +216,11 @@ func (a *app) advance(c *ui.Context) {
 	case biting:
 		if !wait(biteHold) && a.next != nil {
 			a.info, a.next = a.next, nil
+			a.job = newJob(a.info)
 			a.mouth, a.since = swallowed, now
 			c.After(swallowHold)
 		}
-	case swallowed:
+	case swallowed, chomping:
 		if !wait(swallowHold) {
 			a.mouth = resting
 		}
@@ -220,7 +243,11 @@ func (a *app) advance(c *ui.Context) {
 func (a *app) jawPose(age time.Duration, over bool) (lift, gap float32, shown bool) {
 	open := func() (float32, float32, bool) { return -8, 16, true }
 	switch {
-	case a.mouth == biting || a.mouth == swallowed:
+	case a.job.state == working && a.job.shut:
+		return 0, 5, true
+	case a.job.state == working:
+		return open()
+	case a.mouth == biting || a.mouth == swallowed || a.mouth == chomping:
 		return 0, 3, true
 	case a.mouth == spitting && age < spitBite:
 		return 0, 9, true
@@ -241,6 +268,7 @@ func (a *app) view(c *ui.Context) {
 		a.open(files[0])
 	}
 	a.advance(c)
+	a.job.chew(c)
 	if a.notice != "" {
 		c.Toast(a.notice)
 		a.notice = ""

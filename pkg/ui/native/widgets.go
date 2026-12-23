@@ -35,14 +35,23 @@ func outlineButton(c *ui.Context, p palette, label string, icon *ui.SVG) ui.Elem
 	b := button(c, label, p.raised, p.hover).Height(36).Padding(0, 14).Gap(8).Radius(8).
 		Border(1, p.borderStrong).TextColor(p.text)
 	b.Children(func() {
-		ui.Icon(c, icon).FontSize(16)
-		ui.Text(c, label).FontWeight(500)
+		if icon != nil {
+			ui.Icon(c, icon).FontSize(16)
+		}
+		ui.Text(c, label).FontWeight(500).SingleLine()
 	})
 	return b
 }
 
 func heading(c *ui.Context, s string, size float32) ui.Element {
 	return ui.Text(c, s).Font(display).FontSize(size)
+}
+
+// over é a cor que c, translúcida ou não, tem sobre base.
+func over(base, c ui.Color) ui.Color {
+	opaque := c
+	opaque.A = 255
+	return base.Mix(opaque, float32(c.A)/255)
 }
 
 // number escreve n com o separador de milhar do português.

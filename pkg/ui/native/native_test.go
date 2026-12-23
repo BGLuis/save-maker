@@ -44,17 +44,23 @@ func start(t *testing.T, lib *library.Library, dir string, w, h int) *harness {
 	return &harness{ui.NewTester(a.view, w, h), a, posts, t}
 }
 
-// finish entrega o que as goroutines mandaram à thread da janela.
+// deliver entrega à thread da janela a próxima coisa que uma goroutine mandou.
+func (h *harness) deliver() {
+	h.t.Helper()
+	select {
+	case fn := <-h.posts:
+		fn()
+		h.Frame()
+	case <-time.After(10 * time.Second):
+		h.t.Fatal("a goroutine não respondeu")
+	}
+}
+
+// finish espera o exame do arquivo ou o trabalho em andamento terminar.
 func (h *harness) finish() {
 	h.t.Helper()
-	for h.a.pending > 0 {
-		select {
-		case fn := <-h.posts:
-			fn()
-			h.Frame()
-		case <-time.After(10 * time.Second):
-			h.t.Fatal("o arquivo não terminou de ser examinado")
-		}
+	for a := h.a; a.mouth == tasting || a.mouth == biting && a.next == nil && a.job.state != working || a.job.state == working; {
+		h.deliver()
 	}
 }
 
@@ -166,7 +172,8 @@ func TestOnlyTheLastRequestCounts(t *testing.T) {
 	h := start(t, nil, t.TempDir(), 1440, 900)
 	h.a.open(fakeGame(t))
 	h.a.home()
-	h.finish()
+	h.deliver() // é um jogo
+	h.deliver() // o exame
 	h.Advance(time.Second)
 	if h.a.info != nil {
 		t.Error("o pedido abandonado abriu a tela do jogo")
@@ -304,12 +311,12 @@ func wolfPackage(t *testing.T, dir string) string {
 	return path
 }
 
-func TestDroppedPackageSuggestsUnpack(t *testing.T) {
+func TestDroppedPackageOffersToUnpack(t *testing.T) {
 	h := start(t, nil, t.TempDir(), 1440, 900)
 	path := wolfPackage(t, t.TempDir())
 	h.drop(path)
 	h.Advance(time.Second)
-	for _, want := range []string{"Próximo passo: desempacotar", "pacote no jogo", "save-maker unpack '" + path + "'"} {
+	for _, want := range []string{"Próximo passo: desempacotar", "pacote no jogo", "Desempacotar Data.wolf", "O pacote original continua no lugar."} {
 		if !h.HasText(want) {
 			t.Errorf("falta %q em %q", want, h.Texts())
 		}

@@ -115,7 +115,7 @@ func (a *app) topbar(c *ui.Context, p palette) {
 			title = a.info.Title
 		}
 		heading(c, title, 20).SingleLine().Grow(1)
-		if a.info != nil && outlineButton(c, p, "Abrir outro jogo", iconFolder).Clicked() {
+		if a.info != nil && a.job.state != working && outlineButton(c, p, "Abrir outro jogo", iconFolder).Clicked() {
 			a.home()
 		}
 	})
@@ -125,10 +125,12 @@ func (a *app) statusBar(c *ui.Context, p palette) {
 	dot, text := p.muted, "Com fome: solte um jogo em qualquer lugar da janela"
 	if a.info != nil {
 		dot = p.success
-		switch n := len(nextSteps(a.info)); n {
-		case 0:
+		switch n := a.stepsLeft(); {
+		case a.job.state == working:
+			text = a.job.status()
+		case n == 0:
 			text = "Jogo farejado: nada a fazer"
-		case 1:
+		case n == 1:
 			text = "Jogo farejado: 1 ferramenta recomendada"
 		default:
 			text = "Jogo farejado: " + number(n) + " ferramentas recomendadas"

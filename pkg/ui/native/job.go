@@ -1,0 +1,177 @@
+package native
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/BGLuis/save-maker/pkg/assets"
+	"github.com/BGLuis/save-maker/pkg/gameinfo"
+	"github.com/BGLuis/save-maker/pkg/library"
+	"github.com/BGLuis/save-maker/pkg/unpack"
+	"github.com/egoist/mygo/ui"
+)
+
+type jobState int
+
+const (
+	ready jobState = iota
+	working
+	finished
+	failed
+)
+
+// decryptStep marca, na fila, a decifragem; os outros passos são o caminho do
+// pacote a extrair.
+const decryptStep = ""
+
+const (
+	progressEvery = 100 * time.Millisecond
+	chewHold      = 250 * time.Millisecond
+)
+
+// job é o que a janela faz com o jogo aberto: os passos que faltam e o que está
+// em andamento. A fila é da janela porque o exame do jogo continua listando um
+// pacote já extraído.
+type job struct {
+	queue []string
+	state jobState
+	step  string // o passo do trabalho atual ou do último
+
+	inPlace     bool
+	done, total int
+	file        string
+	out, err    string
+
+	id    int // distingue um trabalho do anterior
+	beats int // avisos de progresso recebidos
+	beat  time.Time
+	fresh bool // chegou progresso desde o último quadro
+	shut  bool // a boca está fechada, mastigando
+}
+
+func newJob(info *gameinfo.Info) job {
+	var j job
+	for _, a := range info.Archives {
+		j.queue = append(j.queue, a.Path)
+	}
+	if info.Encrypted > 0 {
+		j.queue = append(j.queue, decryptStep)
+	}
+	return j
+}
+
+// packages conta os pacotes que faltam extrair.
+func (j *job) packages() int {
+	n := len(j.queue)
+	if slices.Contains(j.queue, decryptStep) {
+		n--
+	}
+	return n
+}
+
+func (j *job) drop(step string) {
+	j.queue = slices.DeleteFunc(j.queue, func(s string) bool { return s == step })
+}
+
+// status descreve o trabalho em andamento.
+func (j *job) status() string {
+	if j.step == decryptStep {
+		return "Decifrando imagens e áudios"
+	}
+	return "Desempacotando " + library.Printable(filepath.Base(j.step))
+}
+
+// chew fecha e abre a boca conforme o progresso chega. Sem progresso novo ela
+// fica aberta e a janela para de pedir quadros.
+func (j *job) chew(c *ui.Context) {
+	now := c.Now()
+	if j.fresh {
+		j.fresh, j.beat = false, now
+		j.beats++
+	}
+	since := now.Sub(j.beat)
+	j.shut = j.state == working && since < chewHold && j.beats/4%2 == 1
+	if j.shut {
+		c.After(chewHold - since)
+	}
+}
+
+// run faz o passo step do jogo aberto. inPlace decifra dentro do jogo.
+func (a *app) run(step string, inPlace bool) {
+	if a.job.state == working {
+		return
+	}
+	// Um arquivo ainda em exame não pode trocar o jogo no meio do trabalho.
+	a.request++
+	a.next = nil
+	a.chew(resting)
+	a.job = job{queue: a.job.queue, state: working, step: step, inPlace: inPlace, id: a.job.id + 1}
+	if step == decryptStep {
+		a.job.total = a.info.Encrypted
+	}
+	id, root := a.job.id, a.info.Root
+	// update entrega fn à janela, se o trabalho ainda for este.
+	update := func(fn func()) {
+		a.post(func() {
+			if a.job.id == id && a.job.state == working {
+				fn()
+			}
+		})
+	}
+	var last time.Time
+	progress := func(done, total int, path string) {
+		// Os avisos chegam aos milhares por segundo; a janela só precisa de alguns.
+		if done < total && time.Since(last) < progressEvery {
+			return
+		}
+		last = time.Now()
+		update(func() {
+			a.job.done, a.job.total, a.job.file, a.job.fresh = done, total, path, true
+		})
+	}
+	go func() {
+		var files int
+		var out string
+		var err error
+		if step == decryptStep {
+			opt := assets.Options{Progress: progress}
+			if !inPlace {
+				opt.Out = root + "_decifrado"
+			}
+			// DecryptAll gravaria por cima do que já foi decifrado e talvez editado.
+			if entries, _ := os.ReadDir(opt.Out); len(entries) > 0 {
+				err = fmt.Errorf("a pasta de destino %s já existe e não está vazia", opt.Out)
+			} else {
+				var res assets.Result
+				res, err = assets.DecryptAll(root, opt)
+				files, out = res.Files, res.Out
+			}
+		} else {
+			var res []unpack.Result
+			if res, err = unpack.Unpack(step, "", progress); err == nil {
+				files, out = res[0].Files, res[0].Out
+			}
+		}
+		update(func() {
+			if err != nil {
+				a.job.state, a.job.err = failed, library.Printable(err.Error())
+				return
+			}
+			a.job.state, a.job.done, a.job.out = finished, files, out
+			a.job.drop(step)
+			a.chew(chomping)
+		})
+	}()
+}
+
+// openFolder mostra a pasta no gerenciador de arquivos do sistema.
+func (a *app) openFolder(path string) {
+	go func() {
+		if err := a.openPath(path); err != nil {
+			a.post(func() { a.notice = "Não consegui abrir a pasta: " + library.Printable(err.Error()) })
+		}
+	}()
+}
