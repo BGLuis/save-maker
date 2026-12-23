@@ -89,6 +89,7 @@ task install-desktop  # também cria o menu de botão direito (Linux)
 save-maker                          # terminal (ou janela, fora de um terminal)
 save-maker --gui save/file1.rpgsave # abre um save na janela
 save-maker --tui "/jogos/Meu Jogo"  # mostra as ferramentas para um jogo
+save-maker --native "/jogos/Meu Jogo" # abre a janela nova (experimental)
 
 save-maker info "/jogos/Meu Jogo"
 save-maker unpack "/jogos/Meu Jogo/Game.rgss3a" -o extraido
@@ -100,6 +101,13 @@ save-maker import save1.json save/file1_editado.rpgsave
 ```
 
 Nenhum comando apaga os arquivos originais do jogo.
+
+### Janela nova
+⚠️ Experimental: `--native` abre uma janela sem webview, com biblioteca de jogos, prévia dos saves, todas as telas do editor, busca com `Ctrl K`, temas e as ferramentas do jogo. A janela padrão continua sendo a de `--gui`.
+
+- Testada à mão só no Linux, com saves do MV. No Windows, só os testes automáticos rodaram.
+- No Linux, dispensa a WebKitGTK, mas ainda precisa da GTK 3.
+- Nomes em japonês precisam de uma fonte japonesa instalada no sistema.
 
 ### Testes
 ```sh
