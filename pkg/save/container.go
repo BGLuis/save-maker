@@ -119,6 +119,9 @@ func parseContainer(s string) (container, error) {
 const (
 	maxLayers   = 4
 	maxInflated = 1 << 30
+	// maxLayer limita cada camada aberta, porque um byte do save vira dezenas na
+	// memória e um arquivo minúsculo pode se expandir até maxInflated.
+	maxLayer = 64 << 20
 )
 
 func inflate(r io.Reader, err error, limit int) []byte {
@@ -203,11 +206,11 @@ func unwrap(data []byte, limit int, try func(data []byte, box container) bool) e
 			if l.text {
 				in = bytes.TrimSpace(data)
 			}
-			out := l.open(in, limit+1)
+			out := l.open(in, min(limit, maxLayer)+1)
 			if len(out) == 0 {
 				continue
 			}
-			if limit -= len(out); limit < 0 {
+			if limit -= len(out); limit < 0 || len(out) > maxLayer {
 				return errTooLarge
 			}
 			if err := walk(out, box.add(l), depth+1); err != errNotJSON {

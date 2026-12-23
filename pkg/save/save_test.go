@@ -308,9 +308,16 @@ func TestContainerLimits(t *testing.T) {
 		t.Errorf("o limite vale para o total: %v", err)
 	}
 
-	bomb := append([]byte{4, 8, '['}, make([]byte, maxPacked)...)
-	if _, err := Decode("a.rvdata2", wrapIn(t, "gzip", bomb), db); err != errTooLarge {
-		t.Errorf("bomba em Ruby Marshal: %v", err)
+	// Cada byte destes vira dezenas na memória depois de interpretado.
+	list := append(bytes.Repeat([]byte("{},"), maxLayer/3), "{}]"...)
+	for name, bomb := range map[string][]byte{
+		"a.rvdata2": append([]byte{4, 8, '['}, make([]byte, maxLayer)...),
+		"a.json":    append([]byte("["), list...),
+		"a.rpgsave": append([]byte("["), list...),
+	} {
+		if _, err := Decode(name, wrapIn(t, "gzip+gzip", bomb), db); err != errTooLarge {
+			t.Errorf("bomba em %s: %v", name, err)
+		}
 	}
 }
 

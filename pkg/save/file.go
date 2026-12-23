@@ -54,11 +54,6 @@ func Open(path string) (*File, error) {
 	return f, nil
 }
 
-// maxPacked limita os formatos binários tirados de uma camada, porque um byte do
-// save vira dezenas na memória e um arquivo minúsculo pode se expandir até
-// maxInflated.
-const maxPacked = 64 << 20
-
 // Decode identifica o formato pelo conteúdo, abrindo as camadas de compressão, e,
 // na falta de assinatura, pela extensão.
 func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
@@ -81,22 +76,15 @@ func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
 	var doc Document
 	var docErr error
 	err := unwrap(data, maxInflated, func(data []byte, box container) bool {
-		tooLarge := !box.bare() && len(data) > maxPacked
 		if signed(data) {
-			if tooLarge {
-				docErr = errTooLarge
-			} else {
-				doc, docErr = openSigned(data, box, ext, db)
-			}
+			doc, docErr = openSigned(data, box, ext, db)
 			return true
 		}
 		if needsSignature {
 			return false
 		}
-		if !tooLarge {
-			if doc, docErr = openWolf(data, box, db); !errors.Is(docErr, wolf.ErrNotSave) {
-				return true
-			}
+		if doc, docErr = openWolf(data, box, db); !errors.Is(docErr, wolf.ErrNotSave) {
+			return true
 		}
 		v, box, ok := parseJSON(data, box)
 		if ok {
