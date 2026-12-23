@@ -354,7 +354,7 @@ func TestExport(t *testing.T) {
 	h := openFile(t, path)
 	out := filepath.Join(t.TempDir(), "x.json")
 	for _, target := range []string{out, path} {
-		h.a.saveDialog = func(string) (string, error) { return target, nil }
+		h.a.saveDialog = func(string, string) (string, error) { return target, nil }
 		h.click("Exportar JSON")
 		h.deliver()
 	}

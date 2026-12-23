@@ -61,7 +61,7 @@ type app struct {
 	openPath func(path string) error
 	// message e saveDialog bloqueiam até a resposta: chame fora da thread da janela.
 	message    func(mygo.MessageOptions) (button int, err error)
-	saveDialog func(path string) (string, error)
+	saveDialog func(title, path string) (string, error)
 
 	job job
 
@@ -81,6 +81,7 @@ type app struct {
 	byKey    bool // a última navegação veio do teclado
 	mark     slidingMark
 	picking  bool
+	search   searchState
 }
 
 func newApp(lib *library.Library, settingsPath string) *app {
@@ -93,8 +94,8 @@ func newApp(lib *library.Library, settingsPath string) *app {
 			r, err := mygo.Dialog.Message(o)
 			return r.Button, err
 		},
-		saveDialog: func(path string) (string, error) {
-			return mygo.Dialog.Save(mygo.SaveDialogOptions{Title: "Exportar JSON", DefaultPath: path})
+		saveDialog: func(title, path string) (string, error) {
+			return mygo.Dialog.Save(mygo.SaveDialogOptions{Title: title, DefaultPath: path})
 		},
 	}
 }
@@ -288,6 +289,7 @@ func (a *app) view(c *ui.Context) {
 			a.statusBar(c, p)
 		})
 	})
+	a.searchPalette(c, p)
 	lift := float32(0)
 	if a.screen == inventoryView {
 		lift = 24 + footHeight // acima dos botões do rodapé da tabela
@@ -301,6 +303,9 @@ func (a *app) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.Key0) {
 		a.byKey = true
 		a.home()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyK) {
+		a.openSearch(c)
 	}
 	if a.doc == nil {
 		return
@@ -325,6 +330,9 @@ func (a *app) shortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyS) && a.doc.unsaved() {
 		a.saveDoc()
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
+		a.saveAs()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyZ) {
 		a.undo()

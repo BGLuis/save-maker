@@ -1,6 +1,7 @@
 package native
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -89,7 +90,7 @@ func (a *app) themePicker(c *ui.Context, p palette, dark bool) {
 }
 
 func (a *app) topbar(c *ui.Context, p palette) {
-	ui.Row(c).Height(topbarHeight).Shrink(0).Padding(0, 20, 0, 28).Gap(12).
+	ui.Row(c).Height(topbarHeight).Shrink(0).Padding(0, 20, 0, 28).Gap(topbarGap).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
 		title := "Abrir um jogo"
 		switch a.screen {
@@ -110,34 +111,115 @@ func (a *app) topbar(c *ui.Context, p palette) {
 		case slotsView:
 			title = "Saves do jogo"
 		}
-		heading(c, title, 20).SingleLine().Grow(1).Shrink(1)
-		if a.editing() {
-			a.saveButtons(c, p)
+		h := heading(c, title, 20).SingleLine()
+		if !a.editing() {
+			h.Grow(1).Shrink(1)
+			return
 		}
+		// O que não cabe sai do resto do topo, e não do título.
+		h.Shrink(0)
+		a.saveButtons(c, p, title)
 	})
 }
 
-// compactBelow é a largura da janela abaixo da qual os botões do save ficam só
+// compactBelow é a largura da janela abaixo da qual os botões das telas ficam só
 // com o ícone.
 const compactBelow = 1100
+
+const (
+	topbarGap              = 8
+	moreWidth              = 28
+	searchFull, searchSlim = 232, 168 // o campo com e sem o atalho ao lado
+)
+
+// topbarFit é o que cabe no topo das telas do save.
+type topbarFit struct {
+	search                    float32 // largura mínima do campo; zero é só o ícone
+	export, labels, pillLabel bool
+}
+
+// fitTopbar tira do topo, nesta ordem, o que não cabe: o atalho ao lado da
+// busca, o campo, o botão de exportar (que continua no menu), os rótulos e o
+// texto das alterações. O selo conta mesmo ausente, para que gravar ou desfazer
+// não mude os botões de lugar.
+func fitTopbar(c *ui.Context, title string) topbarFit {
+	width, _ := c.Size()
+	room := width - sidebarWidth - 28 - 20
+	text := func(s, font string, size float32, weight int) float32 {
+		w, _ := c.MeasureText(0, ui.Span{Text: s, Font: font, Size: size, Weight: weight})
+		return w
+	}
+	tool := func(label string, labels bool) float32 {
+		if !labels {
+			return 40
+		}
+		return 12 + 16 + 8 + text(label, sans, 14, 500) + 12
+	}
+	f := topbarFit{search: searchFull, export: true, labels: true, pillLabel: true}
+	for _, drop := range []func(){
+		func() { f.search = searchSlim },
+		func() { f.search = 0 },
+		func() { f.export = false },
+		func() { f.labels = false },
+		func() { f.pillLabel = false },
+		nil,
+	} {
+		need := text(title, display, 20, 400) + cmp.Or(f.search, 40) + 8 + tool("Desfazer", f.labels) +
+			tool("Refazer", f.labels) + tool("Salvar", f.labels) + moreWidth + 6*topbarGap
+		if f.export {
+			need += tool("Exportar JSON", f.labels) + topbarGap
+		}
+		if f.pillLabel {
+			need += text("Alterações não salvas", sans, 12, 500) + 28 - 8
+		}
+		if need <= room || drop == nil {
+			break
+		}
+		drop()
+	}
+	return f
+}
 
 // saveHold é quanto o botão de salvar mostra o visto.
 const saveHold = 1400 * time.Millisecond
 
-func (a *app) saveButtons(c *ui.Context, p palette) {
-	d := a.doc
-	width, _ := c.Size()
-	labels := width >= compactBelow
-	// "Personagens" é o título mais longo: os rótulos cedem o lugar a ele antes.
-	if a.screen == charactersView {
-		labels = width >= compactBelow+80
+func (a *app) searchButton(c *ui.Context, p palette, width float32) {
+	b := button(c.Key("search"), "Buscar no save", p.raised, p.hover).Height(36).Radius(8).Border(1, p.border).
+		Padding(0, 12).Gap(8).Tooltip("Buscar no save (Ctrl K)")
+	if width == 0 {
+		b.Width(40).Shrink(0)
+	} else {
+		// Encolhe muito antes do título: a sobra é dele.
+		b.Basis(300).MinWidth(width).Shrink(1000).Justify(ui.Start).Margin(0, 0, 0, 8)
 	}
+	b.Children(func() {
+		ui.Icon(c, iconSearch).FontSize(16).TextColor(p.muted)
+		if width == 0 {
+			return
+		}
+		ui.Text(c, "Buscar no save…").TextColor(p.muted).SingleLine().Grow(1).Shrink(1)
+		if width == searchFull {
+			ui.Row(c).Height(20).Shrink(0).Padding(0, 6).Radius(4).Border(1, p.borderStrong).Children(func() {
+				ui.Text(c, "Ctrl K").Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
+			})
+		}
+	})
+	if b.Clicked() {
+		a.openSearch(c)
+	}
+}
+
+func (a *app) saveButtons(c *ui.Context, p palette, title string) {
+	d := a.doc
+	fit := fitTopbar(c, title)
+	a.searchButton(c, p, fit.search)
+	ui.Box(c).Grow(1)
 	// tool é um botão do topo; sem espaço, o rótulo só existe para leitores de tela.
 	tool := func(label string, icon *ui.SVG, bg, hover, fg ui.Color, on bool) ui.Element {
 		b := button(c.Key(label), label, bg, hover).Height(36).Shrink(0).Padding(0, 12).Gap(8).Radius(8).TextColor(fg).Disabled(!on)
 		b.Children(func() {
 			ui.Icon(c, icon).FontSize(16).ContentTransition(ui.ContentTransition{})
-			if labels {
+			if fit.labels {
 				ui.Text(c, label).FontWeight(500).SingleLine()
 			}
 		})
@@ -151,8 +233,14 @@ func (a *app) saveButtons(c *ui.Context, p palette) {
 	}
 	dirty := d.unsaved()
 	if dirty {
-		pill(c, "Alterações não salvas", p.goldSubtle, p.goldText).
-			Transition(ui.ElementTransition{Animation: &snap, Enter: &ui.Motion{Scale: 0.8}, Exit: &ui.Motion{Scale: 0.8}})
+		var badged ui.Element
+		if fit.pillLabel {
+			badged = pill(c, "Alterações não salvas", p.goldSubtle, p.goldText)
+		} else {
+			badged = ui.Box(c).Size(8, 8).Shrink(0).Radius(4).Background(p.goldText).
+				Label("Alterações não salvas").Tooltip("Alterações não salvas")
+		}
+		badged.Transition(ui.ElementTransition{Animation: &snap, Enter: &ui.Motion{Scale: 0.8}, Exit: &ui.Motion{Scale: 0.8}})
 	}
 	if tool("Desfazer", iconUndo, p.app, p.hover, dim(d.f.CanUndo()), d.f.CanUndo()).Clicked() {
 		a.undo()
@@ -160,7 +248,7 @@ func (a *app) saveButtons(c *ui.Context, p palette) {
 	if tool("Refazer", iconRedo, p.app, p.hover, dim(d.f.CanRedo()), d.f.CanRedo()).Clicked() {
 		a.redo()
 	}
-	if tool("Exportar JSON", iconExport, p.raised, p.hover, p.text, true).Border(1, p.borderStrong).Clicked() {
+	if fit.export && tool("Exportar JSON", iconExport, p.raised, p.hover, p.text, true).Border(1, p.borderStrong).Clicked() {
 		a.export()
 	}
 	now := c.Now()
@@ -176,13 +264,32 @@ func (a *app) saveButtons(c *ui.Context, p palette) {
 	if !dirty && !saved {
 		bg, fg = p.raised, p.muted
 	}
-	if tool("Salvar", icon, bg, bg, fg, dirty).Clicked() {
-		a.saveDoc()
-	}
+	ui.Row(c).Shrink(0).Gap(1).Children(func() {
+		if tool("Salvar", icon, bg, bg, fg, dirty).Radius(8, 0, 0, 8).Clicked() {
+			a.saveDoc()
+		}
+		more := button(c.Key("more"), "Mais formas de salvar", bg, over(bg, p.text.Alpha(0.12))).
+			Size(moreWidth, 36).Shrink(0).Justify(ui.Center).Radius(0, 8, 8, 0)
+		more.Children(func() {
+			mark := p.text
+			if dirty || saved {
+				mark = fg
+			}
+			ui.Icon(c, iconChevron).FontSize(16).TextColor(mark)
+		})
+		more.PopoverMenuButton(func(m *ui.Menu) {
+			if m.Item("Salvar como…").Shortcut(ui.Cmd|ui.Shift, ui.KeyS).Chosen() {
+				a.saveAs()
+			}
+			if m.Item("Exportar JSON…").Chosen() {
+				a.export()
+			}
+		})
+	})
 }
 
 func (a *app) statusBar(c *ui.Context, p palette) {
-	dot, text, hint := p.muted, "Com fome: solte um jogo em qualquer lugar da janela", ""
+	dot, text, hint := p.muted, "Com fome: solte um jogo em qualquer lugar da janela", "Ctrl K buscar"
 	switch {
 	case a.job.state == working:
 		dot, text = p.success, a.job.status()
@@ -197,7 +304,7 @@ func (a *app) statusBar(c *ui.Context, p palette) {
 			text = "Jogo farejado: " + number(n) + " ferramentas recomendadas"
 		}
 	case a.editing():
-		dot, text, hint = p.success, "Save digerido: "+a.doc.engine, "Ctrl S salvar   Ctrl Z desfazer"
+		dot, text, hint = p.success, "Save digerido: "+a.doc.engine, "Ctrl S salvar   Ctrl Z desfazer   Ctrl K buscar"
 	}
 	ui.Row(c).Height(statusHeight).Shrink(0).Padding(0, 20, 0, 28).Gap(16).Background(p.surface).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {

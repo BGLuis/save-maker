@@ -349,12 +349,15 @@ func (a *app) mayClose(quit func()) bool {
 }
 
 // saveDoc grava o save aberto e informa se conseguiu.
-func (a *app) saveDoc() bool {
+func (a *app) saveDoc() bool { return a.saveTo("") }
+
+// saveTo grava em dst, ou no arquivo de origem se dst for vazio.
+func (a *app) saveTo(dst string) bool {
 	d := a.doc
 	if d.typed() && !a.applyTyped() {
 		return false
 	}
-	if err := d.f.Save(""); err != nil {
+	if err := d.f.Save(dst); err != nil {
 		a.notice = "Não consegui salvar: " + library.Printable(err.Error())
 		return false
 	}
@@ -380,7 +383,7 @@ func (a *app) export() {
 	a.picking = true
 	data, current := a.doc.f.Export(), a.doc.f.Path
 	go func() {
-		path, err := a.saveDialog(current + ".json")
+		path, err := a.saveDialog("Exportar JSON", current+".json")
 		if err == nil && path != "" {
 			if fsutil.SameFile(path, current) {
 				err = errors.New("escolha outro nome: este é o próprio save")
