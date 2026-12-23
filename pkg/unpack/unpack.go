@@ -165,7 +165,12 @@ func unpackOne(path, out string, progress Progress) (Result, error) {
 		return Result{}, err
 	}
 	defer a.close()
-	if entries, err := os.ReadDir(out); err == nil && len(entries) > 0 {
+	// Sem conseguir listar o destino, não dá para saber se há links dentro dele.
+	entries, err := os.ReadDir(out)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Result{}, fmt.Errorf("não foi possível conferir a pasta de destino: %w", err)
+	}
+	if len(entries) > 0 {
 		return Result{}, fmt.Errorf("a pasta de destino %s já existe e não está vazia", out)
 	}
 	res := Result{Archive: path, Kind: a.kind, Out: out}
