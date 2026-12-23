@@ -167,10 +167,12 @@ type Node struct {
 
 // Tree é implementada pelos saves que permitem editar qualquer valor. As chaves
 // de um mesmo nível são únicas, porque é por elas que o caminho acha o nó, e
-// SetNode recusa os nós ReadOnly.
+// SetNode recusa os nós ReadOnly. CheckNode devolve o erro que SetNode daria, sem
+// mudar o save.
 type Tree interface {
 	Children(path []string) ([]Node, error)
 	SetNode(path []string, value string) error
+	CheckNode(path []string, value string) error
 }
 
 func (d *jsonDoc) lookup(path []string) (any, error) {
@@ -233,7 +235,11 @@ func (d *jsonDoc) Children(path []string) ([]Node, error) {
 }
 
 // SetNode troca um valor simples, mantendo o tipo atual.
-func (d *jsonDoc) SetNode(path []string, value string) error {
+func (d *jsonDoc) SetNode(path []string, value string) error { return d.setNode(path, value, true) }
+
+func (d *jsonDoc) CheckNode(path []string, value string) error { return d.setNode(path, value, false) }
+
+func (d *jsonDoc) setNode(path []string, value string, write bool) error {
 	if len(path) == 0 {
 		return errors.New("a raiz não pode ser trocada")
 	}
@@ -253,6 +259,9 @@ func (d *jsonDoc) SetNode(path []string, value string) error {
 		if _, ok := v.(ojson.Number); !ok {
 			return fmt.Errorf("%q não é um número", value)
 		}
+	}
+	if !write {
+		return nil
 	}
 	key := path[len(path)-1]
 	switch t := parent.(type) {

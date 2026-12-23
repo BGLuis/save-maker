@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/BGLuis/save-maker/pkg/library"
 	"github.com/BGLuis/save-maker/pkg/save"
@@ -393,7 +391,7 @@ func tryVariable(doc save.Document, engine string, id int, text string) (string,
 		}
 	}
 	if err := doc.SetVariable(id, text); err != nil {
-		return "", sentence(err)
+		return "", errors.New(sentence(err.Error()))
 	}
 	if number && holdsText(doc, id) {
 		if _, err := strconv.ParseFloat(text, 64); err == nil {
@@ -424,12 +422,6 @@ func plainNumber(text string) string {
 		}
 	}
 	return strings.ReplaceAll(s, ".", "")
-}
-
-func sentence(err error) error {
-	s := library.Printable(err.Error())
-	r, n := utf8.DecodeRuneInString(s)
-	return errors.New(string(unicode.ToUpper(r)) + s[n:] + ".")
 }
 
 // applyVariable põe no save o que foi digitado na variável id.

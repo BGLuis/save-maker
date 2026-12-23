@@ -226,7 +226,11 @@ func (d *es3Doc) Children(path []string) ([]Node, error) {
 }
 
 // SetNode troca um valor simples, mantendo o tipo atual.
-func (d *es3Doc) SetNode(path []string, value string) error {
+func (d *es3Doc) SetNode(path []string, value string) error { return d.setNode(path, value, true) }
+
+func (d *es3Doc) CheckNode(path []string, value string) error { return d.setNode(path, value, false) }
+
+func (d *es3Doc) setNode(path []string, value string, write bool) error {
 	if len(path) == 0 {
 		return errors.New("a raiz não pode ser trocada")
 	}
@@ -257,6 +261,9 @@ func (d *es3Doc) SetNode(path []string, value string) error {
 	}
 	if _, ok := v.(ojson.Number); n.Kind == "number" && !ok {
 		return fmt.Errorf("%q não é um número", value)
+	}
+	if !write {
+		return nil
 	}
 	text := string(ojson.Marshal(v))
 	if n.Kind == "string" {

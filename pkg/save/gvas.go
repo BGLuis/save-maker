@@ -44,3 +44,5 @@ func (d *gvasDoc) Children(path []string) ([]Node, error) {
 }
 
 func (d *gvasDoc) SetNode(path []string, value string) error { return d.file.Set(path, value) }
+
+func (d *gvasDoc) CheckNode(path []string, value string) error { return d.file.Check(path, value) }

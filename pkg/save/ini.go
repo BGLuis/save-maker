@@ -188,7 +188,11 @@ func (d *iniDoc) Children(path []string) ([]Node, error) {
 	return nodes, nil
 }
 
-func (d *iniDoc) SetNode(path []string, value string) error {
+func (d *iniDoc) SetNode(path []string, value string) error { return d.setNode(path, value, true) }
+
+func (d *iniDoc) CheckNode(path []string, value string) error { return d.setNode(path, value, false) }
+
+func (d *iniDoc) setNode(path []string, value string, write bool) error {
 	if len(path) != 2 {
 		return errors.New("só os valores dentro de uma seção podem ser trocados")
 	}
@@ -216,7 +220,7 @@ func (d *iniDoc) SetNode(path []string, value string) error {
 	default:
 		quote, err = iniQuote(quote, value)
 	}
-	if err != nil {
+	if err != nil || !write {
 		return err
 	}
 	from, to := v.start-len(v.quote), v.end+len(v.quote)

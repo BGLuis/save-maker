@@ -50,3 +50,5 @@ func (d *godotDoc) Children(path []string) ([]Node, error) {
 }
 
 func (d *godotDoc) SetNode(path []string, value string) error { return d.file.Set(path, value) }
+
+func (d *godotDoc) CheckNode(path []string, value string) error { return d.file.Check(path, value) }
