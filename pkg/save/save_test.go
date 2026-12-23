@@ -76,7 +76,7 @@ func findItem(items []Item, id string) (Item, bool) {
 func TestUntouchedSaveIsByteIdentical(t *testing.T) {
 	for _, src := range []string{
 		fixtures + "file2.rpgsave", fixtures + "sample.rvdata2", fixtures + "sample.rvdata",
-		fixtures + "sample.rxdata", "testdata/Save01.lsd",
+		fixtures + "sample.rxdata", "testdata/Save01.lsd", nrbfSample,
 	} {
 		raw, err := os.ReadFile(src)
 		if err != nil {

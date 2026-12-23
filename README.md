@@ -49,6 +49,7 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 | **RPG Maker 2000 / 2003** | `.lsd` | ⚠️ Testado com um save gerado pelo [liblcf](https://github.com/EasyRPG/liblcf). |
 | **JSON genérico** | `.json`, `.sav`, `.dat`, `.txt` | ✅ JSON puro, gzip, zlib, LZString ou base64, em até 4 camadas. |
 | **Wolf RPG Editor** | `.sav` | ⚠️ Experimental. Os campos são localizados pelos nomes que o autor do jogo deu às tabelas. Se o pareamento de nomes errar, crie `wolf_name_map.json` na pasta do save (ex.: `{"7": 2, "8": 3, "9": 4}`, tipo do save → tipo do DataBase). |
+| **Unity / .NET (BinaryFormatter)** | `.dat`, `.save`, `.sav`, `.bin` ou sem extensão | ⚠️ Experimental. Edição pela árvore de dados. Testado só com saves sintéticos, gerados por um programa .NET 8. |
 
 Saves de qualquer um desses motores também abrem quando estão dentro de gzip, zlib ou base64 (ex.: um `.rvdata2` em gzip) e são gravados de volta do mesmo jeito.
 
