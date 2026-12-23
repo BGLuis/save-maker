@@ -232,7 +232,7 @@ func (a *app) saveIndex() []searchEntry {
 		}
 	}
 	if d.has(save.SectionSwitches) {
-		for _, s := range d.f.Doc.Switches() {
+		for _, s := range d.switchList() {
 			id, state := s.ID, "desligado"
 			if s.Value {
 				state = "ligado"
@@ -243,7 +243,7 @@ func (a *app) saveIndex() []searchEntry {
 		}
 	}
 	if d.has(save.SectionVariables) {
-		for _, v := range d.f.Doc.Variables() {
+		for _, v := range d.variableList() {
 			id := v.ID
 			text := strconv.Itoa(id)
 			name := cmp.Or(library.Printable(v.Name), "Variável "+paddedID(text))
@@ -326,9 +326,9 @@ func (a *app) actionEntries(c *ui.Context) []searchEntry {
 		show("Árvore de dados", "Ctrl 5", treeView, d.hasTree())
 	}
 	show("Resumo do jogo", "", gameView, a.info != nil)
-	show("Biblioteca", "", libraryView, true)
-	if a.screen != startView {
-		add("Abrir jogo", "Ctrl 0", a.home)
+	show("Saves do jogo", "", slotsView, a.info != nil && len(a.slots) > 0)
+	if a.screen != startView && a.screen != libraryView {
+		add("Biblioteca", "Ctrl 0", a.home)
 	}
 	add("Escolher pasta do jogo…", "", func() { a.pick(a.svc.PickFolder) })
 	add("Escolher arquivo…", "", func() { a.pick(a.svc.PickFile) })

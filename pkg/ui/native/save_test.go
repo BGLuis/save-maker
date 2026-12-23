@@ -111,13 +111,11 @@ func TestEditGoldAndSave(t *testing.T) {
 	h.atRest()
 }
 
-// deliverSlots entrega a releitura dos saves do jogo, que só há com um jogo aberto.
+// deliverSlots entrega a releitura dos saves do jogo aberto.
 func (h *harness) deliverSlots() {
 	h.t.Helper()
 	h.Frame()
-	if h.a.info != nil {
-		h.deliver()
-	}
+	h.read()
 }
 
 func TestUndoRedo(t *testing.T) {
@@ -294,7 +292,7 @@ func TestReopeningTheSameSaveKeepsEdits(t *testing.T) {
 	h := openFile(t, path)
 	h.typeGold("100")
 	asked := h.answer(discardChoice)
-	h.click("Abrir jogo")
+	h.click("Biblioteca")
 	h.drop(path)
 	if h.a.screen != saveView || h.a.doc.gold != 100 || len(*asked) != 0 {
 		t.Errorf("%v %d %v", h.a.screen, h.a.doc.gold, *asked)
@@ -343,7 +341,8 @@ func TestClosingAsksFirst(t *testing.T) {
 func TestShortcutsChangeScreen(t *testing.T) {
 	h := openFile(t, mvSave(t, false))
 	h.Key(ui.Cmd, ui.Key0)
-	h.has("Solte um jogo aqui", "file1.rpgsave")
+	h.read()
+	h.has("1 jogo · 1 save", "file1.rpgsave")
 	h.Key(ui.Cmd, ui.Key1)
 	h.has("Ouro do grupo")
 	h.atRest()
@@ -391,7 +390,7 @@ func TestMotionSettles(t *testing.T) {
 	h.atRest()
 	h.click("Salvar")
 	h.atRest()
-	h.click("Abrir jogo")
+	h.click("Biblioteca")
 	h.atRest()
 }
 
@@ -428,7 +427,7 @@ func TestLeavingHalfwayKeepsTheSaveEditable(t *testing.T) {
 	if h.a.next == nil {
 		t.Fatal("o save novo deveria esperar a mordida")
 	}
-	h.click("Abrir jogo")
+	h.click("Biblioteca")
 	h.click("Visão geral")
 	h.typeGold("100")
 	if h.a.doc.gold != 100 {

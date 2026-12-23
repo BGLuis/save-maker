@@ -16,6 +16,7 @@ type harness struct {
 	*ui.Tester
 	a     *app
 	posts chan func()
+	reads chan func() // as leituras de fundo, entregues só por read
 	t     *testing.T
 }
 
@@ -41,11 +42,13 @@ func start(t *testing.T, lib *library.Library, dir string, w, h int) *harness {
 	a := newApp(lib, filepath.Join(dir, "settings.json"))
 	posts := make(chan func(), 16)
 	a.post = func(fn func()) { posts <- fn }
+	reads := make(chan func(), 256)
+	a.quiet = func(fn func()) { reads <- fn }
 	window := ui.NewTester(a.view, w, h)
 	// Desenhar cada quadro das animações é caro com -race: só os testes de
 	// movimento as ligam.
 	window.SetPreferences(ui.Preferences{ReduceMotion: true})
-	return &harness{window, a, posts, t}
+	return &harness{window, a, posts, reads, t}
 }
 
 // deliver entrega à thread da janela a próxima coisa que uma goroutine mandou.
@@ -123,11 +126,12 @@ func TestDroppedGameReachesGameScreen(t *testing.T) {
 				}
 			}
 			h.atRest()
-			if err := h.Click("Abrir jogo"); err != nil {
+			if err := h.Click("Biblioteca"); err != nil {
 				t.Fatal(err)
 			}
-			if !h.HasText("Solte um jogo aqui") {
-				t.Error("não voltou à tela inicial")
+			h.read()
+			if h.a.screen != libraryView || !h.HasText("1 jogo · 1 save") || !h.HasText("Academia dos Sonhos") {
+				t.Errorf("o jogo aberto devia estar na biblioteca: %q", h.Texts())
 			}
 			h.atRest()
 		})

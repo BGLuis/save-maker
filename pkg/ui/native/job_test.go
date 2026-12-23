@@ -233,7 +233,7 @@ func TestWorkIsNotInterrupted(t *testing.T) {
 		t.Errorf("o arquivo solto foi aberto: %s %d", h.a.info.Root, h.a.mouth)
 	}
 	// Sair da tela não para o trabalho, e a boca não mastiga fora dela.
-	h.click("Abrir jogo")
+	h.click("Biblioteca")
 	h.has("Solte um jogo aqui", "Decifrando imagens e áudios")
 	h.a.job.fresh, h.a.job.beats = true, 3
 	h.Frame()

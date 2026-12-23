@@ -239,6 +239,12 @@ func (a *app) open(path string) {
 				a.next = func() {
 					a.info, a.slots, a.screen = &info, slots, gameView
 					a.job = next
+					if len(slots) == 0 {
+						return
+					}
+					if err := a.lib.Add(info.Root, filepath.Dir(slots[0].Path), info.Engine); err != nil {
+						a.notice = "O jogo abriu, mas a biblioteca não foi gravada: " + library.Printable(err.Error())
+					}
 				}
 			})
 			return
@@ -364,23 +370,8 @@ func (a *app) saveTo(dst string) bool {
 		return false
 	}
 	d.justSaved, d.modified = true, modTime(d.f.Path)
-	a.readSlots()
+	a.scanSlots()
 	return true
-}
-
-// readSlots relê, sem travar a janela, os saves do jogo aberto.
-func (a *app) readSlots() {
-	if a.info != nil {
-		root := a.info.Root
-		go func() {
-			slots := library.Slots(root)
-			a.post(func() {
-				if a.info != nil && a.info.Root == root {
-					a.slots = slots
-				}
-			})
-		}()
-	}
 }
 
 func (a *app) export() {

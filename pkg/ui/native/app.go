@@ -57,7 +57,9 @@ type app struct {
 	colors       fade
 
 	// post roda fn na thread da janela.
-	post     func(fn func())
+	post func(fn func())
+	// quiet faz o mesmo para as leituras de later.
+	quiet    func(fn func())
 	openPath func(path string) error
 	// message e saveDialog bloqueiam até a resposta: chame fora da thread da janela.
 	message    func(mygo.MessageOptions) (button int, err error)
@@ -84,11 +86,17 @@ type app struct {
 	mark     slidingMark
 	picking  bool
 	search   searchState
+
+	seen     screen // a tela do quadro anterior
+	reading  int    // leituras em andamento
+	previews previewCache
+	shelf    libraryState
+	saves    slotsState
 }
 
 func newApp(lib *library.Library, settingsPath string) *app {
 	registerFonts()
-	return &app{
+	a := &app{
 		lib: lib, svc: desktop.NewService(lib, ""),
 		settingsPath: settingsPath, settings: loadSettings(settingsPath),
 		openPath: mygo.Shell.OpenPath,
@@ -101,6 +109,8 @@ func newApp(lib *library.Library, settingsPath string) *app {
 		},
 		jsonDialog: pickJSON,
 	}
+	a.quiet = func(fn func()) { a.post(fn) }
+	return a
 }
 
 // Run abre a janela. path pode ser um save, uma pasta de jogo ou vazio.
@@ -155,10 +165,14 @@ func (a *app) pick(dialog func() (string, error)) {
 	}()
 }
 
-// home volta à tela inicial e desiste do arquivo ainda em exame.
+// home volta à biblioteca, ou à tela inicial se ela está vazia, e desiste do
+// arquivo ainda em exame.
 func (a *app) home() {
 	a.giveUp()
 	a.screen = startView
+	if len(a.lib.Games) > 0 {
+		a.screen = libraryView
+	}
 	a.chew(resting)
 }
 
@@ -174,6 +188,29 @@ func (a *app) setTheme(id string) {
 	a.settings.Theme = id
 	if err := a.settings.save(a.settingsPath); err != nil {
 		a.notice = fmt.Sprintf("O tema mudou, mas não foi gravado: %v", err)
+	}
+}
+
+// visit relê do disco o que a tela mostra quando se entra nela.
+func (a *app) visit() {
+	if a.screen == gameView && a.saves.wanted != "" {
+		if a.info.Root == a.saves.wanted {
+			a.screen = slotsView
+		}
+		a.saves.wanted = ""
+	}
+	if a.screen == a.seen {
+		return
+	}
+	a.seen = a.screen
+	switch a.screen {
+	case libraryView:
+		a.previews.generation++
+		a.shelf.order.built = false
+		a.scanLibrary()
+	case gameView, slotsView:
+		a.previews.generation++
+		a.scanSlots()
 	}
 }
 
@@ -253,6 +290,7 @@ func (a *app) view(c *ui.Context) {
 	a.advance(c)
 	a.job.chew(c)
 	a.shortcuts(c)
+	a.visit()
 	if a.notice != "" {
 		c.Toast(a.notice)
 		a.notice = ""

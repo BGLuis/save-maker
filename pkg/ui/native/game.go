@@ -254,37 +254,3 @@ func (a *app) gameCards(c *ui.Context, p palette, info *gameinfo.Info, width flo
 		})
 	})
 }
-
-// slotList lista os saves do jogo; clicar abre.
-func (a *app) slotList(c *ui.Context, p palette) {
-	if len(a.slots) == 0 {
-		return
-	}
-	ui.Column(c).Shrink(0).Radius(12).Background(p.surface).Border(1, p.border).Children(func() {
-		heading(c, "Saves deste jogo", 15).Margin(16, 20, 12, 20)
-		for i, s := range a.slots {
-			name := library.Printable(s.Filename)
-			row := button(c.Key(s.Path), name, p.surface, p.hover).Height(57).Padding(0, 20).Gap(12).Justify(ui.Start).
-				BorderWidth(1, 0, 0, 0).BorderColor(p.border)
-			if i == len(a.slots)-1 {
-				row.Radius(0, 0, 11, 11)
-			}
-			row.Children(func() {
-				ui.Icon(c, iconFile).FontSize(16).TextColor(p.secondary)
-				ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
-					ui.Text(c, name).Font(mono).FontSize(13).SingleLine()
-					ui.Text(c, "Modificado em "+dateTime(s.Modified)).FontSize(12).TextColor(p.muted).SingleLine()
-				})
-				if s.Backup {
-					pill(c, "Editado", p.goldSubtle, p.goldText)
-				}
-				if a.doc != nil && a.doc.f.Path == s.Path {
-					pill(c, "Aberto agora", p.successSubtle, p.success)
-				}
-			})
-			if row.Clicked() {
-				a.open(s.Path)
-			}
-		}
-	})
-}

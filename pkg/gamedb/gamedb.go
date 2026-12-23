@@ -13,12 +13,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BGLuis/save-maker/pkg/fsutil"
 	"github.com/BGLuis/save-maker/pkg/marshal"
 	"github.com/BGLuis/save-maker/pkg/ojson"
 	"github.com/BGLuis/save-maker/pkg/rgssad"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 	"github.com/BGLuis/slime-rpg/pkg/extractor/wolfrpg"
 )
+
+// fileLimit é o maior arquivo de dados lido de um jogo.
+const fileLimit = 256 << 20
 
 // Kind é uma categoria de inventário.
 type Kind string
@@ -128,7 +132,7 @@ func Load(dir, saveDir string) *DB {
 		if !ok {
 			return nil
 		}
-		data, _ := os.ReadFile(path)
+		data, _ := fsutil.ReadFile(path, fileLimit)
 		return data
 	}
 	db := load(read)
@@ -474,7 +478,7 @@ func (w *Wolf) load(read source) bool {
 // entre um tipo do save e um tipo do DataBase.
 func (w *Wolf) loadNameMap(dirs ...string) {
 	for _, d := range dirs {
-		data, err := os.ReadFile(filepath.Join(d, "wolf_name_map.json"))
+		data, err := fsutil.ReadFile(filepath.Join(d, "wolf_name_map.json"), fileLimit)
 		if err != nil {
 			continue
 		}

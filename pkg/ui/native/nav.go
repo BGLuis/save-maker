@@ -61,7 +61,7 @@ func (a *app) sidebar(c *ui.Context, p palette, dark bool) {
 		})
 		ui.Scroll(c).Grow(1).Basis(0).Children(func() {
 			ui.Column(c).Shrink(0).AlignItems(ui.Stretch).Gap(4).Children(func() {
-				if a.navItem(c, p, "Abrir jogo", iconHome, "Ctrl 0", a.screen == startView) {
+				if a.navItem(c, p, "Biblioteca", iconHome, "Ctrl 0", a.screen == startView || a.screen == libraryView) {
 					a.home()
 				}
 				if a.info != nil {
@@ -110,6 +110,9 @@ func (a *app) gameNav(c *ui.Context, p palette) {
 	navLabel(c, p, "JOGO")
 	if a.navItem(c, p, "Resumo", iconPackage, "", a.screen == gameView) {
 		a.screen = gameView
+	}
+	if len(a.slots) > 0 && a.navItem(c, p, "Saves", iconSave, number(len(a.slots)), a.screen == slotsView) {
+		a.screen = slotsView
 	}
 }
 

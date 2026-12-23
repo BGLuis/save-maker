@@ -311,7 +311,7 @@ func (a *app) writeImport(info *gameinfo.Info, dst string, raw []byte) {
 		}
 		a.doc = newOpenSave(f, modTime(f.Path))
 	}
-	a.readSlots()
+	a.scanSlots()
 	if a.info != info || a.screen != gameView || a.job.state == working {
 		a.notice = "Save importado em " + library.Printable(filepath.Base(dst))
 		return

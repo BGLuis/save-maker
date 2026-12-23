@@ -142,12 +142,15 @@ func cleanTitle(raw string) string {
 	return strings.Trim(t, " |-")
 }
 
+// titleLimit é o maior Game.ini ou package.json lido atrás do título.
+const titleLimit = 1 << 20
+
 // Title escolhe o nome do jogo: o título do banco de dados, o Game.ini, o
 // package.json ou, por fim, o nome da pasta.
 func Title(gameDir, fromDatabase string) string {
 	candidates := []string{fromDatabase}
 	for _, name := range []string{"Game.ini", "game.ini"} {
-		data, _ := os.ReadFile(filepath.Join(gameDir, name))
+		data, _ := fsutil.ReadFile(filepath.Join(gameDir, name), titleLimit)
 		for line := range strings.Lines(string(data)) {
 			if k, v, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(k), "title") {
 				candidates = append(candidates, strings.ToValidUTF8(v, ""))
@@ -160,7 +163,7 @@ func Title(gameDir, fromDatabase string) string {
 			Title  string
 			Window struct{ Title string }
 		}
-		data, _ := os.ReadFile(filepath.Join(gameDir, filepath.FromSlash(name)))
+		data, _ := fsutil.ReadFile(filepath.Join(gameDir, filepath.FromSlash(name)), titleLimit)
 		if json.Unmarshal(data, &pkg) == nil {
 			candidates = append(candidates, pkg.Window.Title, pkg.Title, pkg.Name)
 		}
@@ -194,6 +197,22 @@ func (l *Library) Opened(savePath, engine, title, dataDir string) error {
 	l.Recent = slices.DeleteFunc(l.Recent, func(r Recent) bool { return r.Path == savePath })
 	l.Recent = slices.Insert(l.Recent, 0, Recent{savePath, filepath.Base(savePath), engine, g.Title, g.LastOpened})
 	l.Recent = l.Recent[:min(len(l.Recent), maxRecent)]
+	return l.save()
+}
+
+// Add registra um jogo cuja pasta foi aberta, sem criar um recente. gameDir é a
+// raiz do jogo e saveDir a pasta dos saves dele.
+func (l *Library) Add(gameDir, saveDir, engine string) error {
+	g, known := l.Games[gameDir]
+	if !known {
+		g.Title = Title(gameDir, "")
+	}
+	// O motor lido de um save vale mais que o deduzido da pasta.
+	if g.Engine == "" {
+		g.Engine = engine
+	}
+	g.Path, g.SaveDir, g.LastOpened = gameDir, saveDir, now()
+	l.Games[gameDir] = g
 	return l.save()
 }
 

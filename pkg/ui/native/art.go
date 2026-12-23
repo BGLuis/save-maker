@@ -61,6 +61,7 @@ var (
 	iconImport  = lineIcon("M12 15V3M7 8l5-5 5 5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3")
 	iconRefresh = lineIcon("M20 11a8 8 0 0 0-14-5L3 9M3 4v5h5M4 13a8 8 0 0 0 14 5l3-3M21 20v-5h-5")
 	iconHome    = lineIcon("M4 4v16M9 4v16M14 5l5 15")
+	iconPencil  = lineIcon("M16 4l4 4L8 20H4v-4ZM14 6l4 4")
 )
 
 const biteUp, biteTime = 170 * time.Millisecond, 370 * time.Millisecond

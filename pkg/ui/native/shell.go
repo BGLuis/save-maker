@@ -303,6 +303,10 @@ func (a *app) statusBar(c *ui.Context, p palette) {
 		default:
 			text = "Jogo farejado: " + number(n) + " ferramentas recomendadas"
 		}
+	case a.screen == slotsView:
+		dot, text = p.success, number(len(a.slots))+plural(len(a.slots), " save encontrado", " saves encontrados")
+	case a.screen == libraryView && len(a.lib.Games) > 0:
+		dot, text = p.success, number(len(a.lib.Games))+plural(len(a.lib.Games), " jogo", " jogos")+" na biblioteca"
 	case a.editing():
 		dot, text, hint = p.success, "Save digerido: "+a.doc.engine, "Ctrl S salvar   Ctrl Z desfazer   Ctrl K buscar"
 	}
