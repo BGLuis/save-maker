@@ -44,6 +44,7 @@ var lsdHeader = []byte("\x0bLcfSaveData")
 // lsdDoc é um save do RPG Maker 2000 ou 2003.
 type lsdDoc struct {
 	db        *gamedb.DB
+	box       container
 	root      lcf.Struct
 	tail      []byte
 	system    lcf.Struct
@@ -51,8 +52,8 @@ type lsdDoc struct {
 	actors    []lcf.Entry
 }
 
-func openLSD(data []byte, db *gamedb.DB) (Document, error) {
-	d := &lsdDoc{db: db}
+func openLSD(data []byte, box container, db *gamedb.DB) (Document, error) {
+	d := &lsdDoc{db: db, box: box}
 	if err := d.restore(data); err != nil {
 		return nil, err
 	}
@@ -60,9 +61,10 @@ func openLSD(data []byte, db *gamedb.DB) (Document, error) {
 }
 
 func (d *lsdDoc) Engine() string            { return "RPG Maker 2000/2003" }
-func (d *lsdDoc) Container() string         { return "LCF" }
+func (d *lsdDoc) Container() string         { return d.box.describe("LCF") }
 func (d *lsdDoc) Missing() []Section        { return []Section{SectionWeapons, SectionArmors} }
-func (d *lsdDoc) snapshot() ([]byte, error) { return d.Bytes() }
+func (d *lsdDoc) Bytes() ([]byte, error)    { return d.box.wrap(d.raw()), nil }
+func (d *lsdDoc) snapshot() ([]byte, error) { return d.raw(), nil }
 
 func (d *lsdDoc) restore(data []byte) error {
 	body, ok := bytes.CutPrefix(data, lsdHeader)
@@ -73,7 +75,7 @@ func (d *lsdDoc) restore(data []byte) error {
 	if err != nil {
 		return err
 	}
-	next := lsdDoc{db: d.db, root: root, tail: body[n:]}
+	next := lsdDoc{db: d.db, box: d.box, root: root, tail: body[n:]}
 	if n > 0 && body[n-1] == 0 && len(root.Bytes()) == n-1 {
 		next.tail = body[n-1:]
 	}
@@ -92,7 +94,7 @@ func (d *lsdDoc) restore(data []byte) error {
 	return nil
 }
 
-func (d *lsdDoc) Bytes() ([]byte, error) {
+func (d *lsdDoc) raw() []byte {
 	root := slices.Clone(d.root)
 	set := func(id int, data []byte) {
 		if root.Get(id) != nil {
@@ -102,7 +104,7 @@ func (d *lsdDoc) Bytes() ([]byte, error) {
 	set(lsdSystem, append(d.system.Bytes(), 0))
 	set(lsdInventory, append(d.inventory.Bytes(), 0))
 	set(lsdActors, lcf.ArrayBytes(d.actors))
-	return slices.Concat(lsdHeader, root.Bytes(), d.tail), nil
+	return slices.Concat(lsdHeader, root.Bytes(), d.tail)
 }
 
 func (d *lsdDoc) Gold() (int, bool) { return d.inventory.Int(invGold, 0), true }

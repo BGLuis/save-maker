@@ -225,6 +225,110 @@ func TestContainersRoundTrip(t *testing.T) {
 	}
 }
 
+func wrapIn(t *testing.T, name string, data []byte) []byte {
+	t.Helper()
+	box, err := parseContainer(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box.wrap(data)
+}
+
+// O jogo só relê o save se ele voltar com as mesmas camadas, na mesma ordem.
+func TestContainerLayersSurviveEdits(t *testing.T) {
+	read := func(src string) []byte {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	for _, c := range []struct {
+		file, box, engine, container string
+		raw                          []byte
+	}{
+		{"a.json", "none+base64+gzip", "RPG Maker MV/MZ", "none+base64+gzip", []byte(`{"party":{"_gold":7}}`)},
+		{"a.json", "gzip+zlib+base64+lzstring", "RPG Maker MV/MZ", "gzip+zlib+base64+lzstring", []byte(`{"party":{"_gold":7}}`)},
+		{"a.rvdata2", "gzip", "RPG Maker VX Ace", "gzip + Ruby Marshal 4.8", read(fixtures + "sample.rvdata2")},
+		{"a.lsd", "none+base64+zlib", "RPG Maker 2000/2003", "none+base64+zlib + LCF", read("testdata/Save01.lsd")},
+		{"a.sav", "gzip", "Wolf RPG Editor", "gzip + XOR", read("../wolf/testdata/v60.sav")},
+	} {
+		t.Run(c.container, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), c.file)
+			if err := os.WriteFile(path, wrapIn(t, c.box, c.raw), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f := mustOpen(t, path)
+			if f.Doc.Engine() != c.engine || f.Doc.Container() != c.container {
+				t.Fatalf("aberto como %q em %q", f.Doc.Engine(), f.Doc.Container())
+			}
+			if out, err := f.Doc.Bytes(); err != nil || !bytes.Equal(out, wrapIn(t, c.box, c.raw)) {
+				t.Errorf("sem edição, o arquivo mudou (%v)", err)
+			}
+			start, ok := f.Doc.Gold()
+			if !ok {
+				return // o Wolf RPG não localiza o ouro sem os nomes do jogo
+			}
+			mustEdit(t, f, func(d Document) error { return d.SetGold(54321) })
+			if ok, err := f.Undo(); !ok || err != nil || gold(t, f) != start || f.Dirty() {
+				t.Errorf("desfazer: ouro %d (%v)", gold(t, f), err)
+			}
+			if ok, err := f.Redo(); !ok || err != nil {
+				t.Errorf("refazer: %v", err)
+			}
+			f = saveAndReopen(t, f)
+			if gold(t, f) != 54321 || f.Doc.Container() != c.container {
+				t.Errorf("reaberto com ouro %d em %q", gold(t, f), f.Doc.Container())
+			}
+		})
+	}
+}
+
+// Um arquivo pequeno pode se expandir até esgotar a memória.
+func TestContainerLimits(t *testing.T) {
+	db := &gamedb.DB{}
+	data := []byte(`{"gold":1}`)
+	for depth := 1; depth <= maxLayers+1; depth++ {
+		data = container{outer: "gzip"}.wrap(data)
+		if _, err := Decode("a.json", data, db); (err == nil) != (depth <= maxLayers) {
+			t.Errorf("%d camadas: %v", depth, err)
+		}
+	}
+	if _, err := parseContainer("gzip+gzip+gzip+gzip+gzip"); err == nil {
+		t.Error("importar com 5 camadas criaria um save que não reabre")
+	}
+
+	// 600 bytes de base64 e 450 de texto: cada camada cabe em 1000, a soma não.
+	twice := wrapIn(t, "gzip+base64", bytes.Repeat([]byte("a"), 450))
+	never := func([]byte, container) bool { return false }
+	if err := unwrap(twice, 1200, never); err != errNotJSON {
+		t.Errorf("dentro do limite: %v", err)
+	}
+	if err := unwrap(twice, 1000, never); err != errTooLarge {
+		t.Errorf("o limite vale para o total: %v", err)
+	}
+
+	bomb := append([]byte{4, 8, '['}, make([]byte, maxPacked)...)
+	if _, err := Decode("a.rvdata2", wrapIn(t, "gzip", bomb), db); err != errTooLarge {
+		t.Errorf("bomba em Ruby Marshal: %v", err)
+	}
+}
+
+func TestContainerDoesNotGuessBeyondTheExtension(t *testing.T) {
+	db := &gamedb.DB{}
+	raw := wrapIn(t, "gzip", []byte(`{"gold":1}`))
+	_, err := Decode("a.rvdata2", raw, db)
+	if err == nil || !strings.Contains(err.Error(), "cabeçalho 4.8") {
+		t.Errorf("JSON não é save do VX Ace: %v", err)
+	}
+	if _, err := Decode("a.rvdata2", wrapIn(t, "gzip", []byte("\x04\x08[\x00")), db); err == nil || !strings.Contains(err.Error(), "Game_Party") {
+		t.Errorf("o erro precisa ser o do formato que está dentro: %v", err)
+	}
+	if _, err := Import([]byte(`{"party":{"_gold":7}}`), "none+lzstring+gzip"); err == nil {
+		t.Error("lzstring não guarda bytes; o save importado estaria corrompido")
+	}
+}
+
 func TestExportImportRestoresTheOriginal(t *testing.T) {
 	raw, _ := os.ReadFile(fixtures + "file2.rpgsave")
 	out, err := Import(mustOpen(t, fixtures+"file2.rpgsave").Export(), "")

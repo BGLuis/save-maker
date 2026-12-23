@@ -17,24 +17,25 @@ import (
 // deu a elas em CDataBase.project: é um palpite, e depende desse arquivo.
 type wolfDoc struct {
 	*wolf.Save
-	db *gamedb.DB
+	db  *gamedb.DB
+	box container
 }
 
-func openWolf(data []byte, db *gamedb.DB) (Document, error) {
+func openWolf(data []byte, box container, db *gamedb.DB) (Document, error) {
 	s, err := wolf.Parse(data)
 	if err != nil {
 		return nil, err
 	}
-	return &wolfDoc{s, db}, nil
+	return &wolfDoc{s, db, box}, nil
 }
 
 func (d *wolfDoc) Engine() string { return "Wolf RPG Editor" }
 
 func (d *wolfDoc) Container() string {
 	if d.Compressed() {
-		return "LZ4 + MT19937"
+		return d.box.describe("LZ4 + MT19937")
 	}
-	return "XOR"
+	return d.box.describe("XOR")
 }
 
 func (d *wolfDoc) Missing() []Section {
@@ -50,8 +51,8 @@ func (d *wolfDoc) Missing() []Section {
 	return out
 }
 
-func (d *wolfDoc) Bytes() ([]byte, error)    { return d.Save.Bytes(), nil }
-func (d *wolfDoc) snapshot() ([]byte, error) { return d.Bytes() }
+func (d *wolfDoc) Bytes() ([]byte, error)    { return d.box.wrap(d.Save.Bytes()), nil }
+func (d *wolfDoc) snapshot() ([]byte, error) { return d.Save.Bytes(), nil }
 
 func (d *wolfDoc) restore(data []byte) error {
 	s, err := wolf.Parse(data)

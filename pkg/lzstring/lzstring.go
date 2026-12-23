@@ -155,6 +155,11 @@ func DecompressFromBase64(in []byte) ([]byte, error) { return decompress(in, max
 
 func decompress(in []byte, limit int) ([]byte, error) {
 	type span struct{ start, size int }
+	// As reservas abaixo crescem com a entrada, que pode ter saído de outra
+	// compressão e ser enorme.
+	if len(in) > limit {
+		return nil, errTooLarge
+	}
 	r := &bitReader{in: in}
 	dict := make([]span, 3, len(in)/2+4)
 	out := make([]uint16, 0, len(in)*3)

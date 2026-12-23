@@ -57,6 +57,10 @@ func openJSON(data []byte, engine string, db *gamedb.DB) (Document, error) {
 	if err != nil {
 		return nil, err
 	}
+	return bindJSON(v, box, engine, db)
+}
+
+func bindJSON(v any, box container, engine string, db *gamedb.DB) (Document, error) {
 	d := &jsonDoc{db: db, engine: engine, box: box}
 	if err := d.bind(v); err != nil {
 		return nil, err
