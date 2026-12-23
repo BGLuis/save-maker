@@ -84,6 +84,7 @@ func newOpenSave(f *save.File, modified time.Time) *openSave {
 	}
 	d.read()
 	d.opened, d.openedStats = d.owned, d.stats
+	d.rememberSwitches()
 	if d.engine == "RPG Maker XP" || d.engine == "RPG Maker VX" {
 		d.expFollows = levelMovesExp(f)
 	}
