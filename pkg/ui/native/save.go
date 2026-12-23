@@ -104,9 +104,7 @@ func sameFile(a, b string) bool {
 	if a == b {
 		return true
 	}
-	x, errX := os.Stat(a)
-	y, errY := os.Stat(b)
-	return errX == nil && errY == nil && os.SameFile(x, y)
+	return fsutil.SameFile(a, b)
 }
 
 // giveUp desiste do arquivo que está para entrar; o save aberto continua valendo.
@@ -309,7 +307,7 @@ func (a *app) export() {
 	go func() {
 		path, err := a.saveDialog(current + ".json")
 		if err == nil && path != "" {
-			if sameFile(path, current) {
+			if fsutil.SameFile(path, current) {
 				err = errors.New("escolha outro nome: este é o próprio save")
 			} else {
 				err = fsutil.WriteAtomic(path, data)

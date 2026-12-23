@@ -46,6 +46,14 @@ func WriteAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// SameFile informa se a e b são o mesmo arquivo, mesmo por caminhos ou links
+// diferentes.
+func SameFile(a, b string) bool {
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return errX == nil && errY == nil && os.SameFile(x, y)
+}
+
 // Extract grava sob dir um arquivo vindo de um pacote. rel usa '/' e é recusado
 // se apontar para fora de dir.
 func Extract(dir, rel string, write func(io.Writer) error) error {

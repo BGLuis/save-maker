@@ -329,7 +329,7 @@ func runExport(args []string, out io.Writer) error {
 	if len(paths) == 2 {
 		dst = paths[1]
 	}
-	if err := fsutil.WriteAtomic(dst, f.Export()); err != nil {
+	if err := f.ExportTo(dst); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "%s exportado para %s\n", f.Doc.Engine(), dst)

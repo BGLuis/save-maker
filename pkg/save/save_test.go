@@ -621,3 +621,25 @@ func TestHealUsesClassCurve(t *testing.T) {
 		t.Errorf("hp %d de %d, esperava 261", hp, full)
 	}
 }
+
+// Exportar por cima do save trocaria o jogo salvo por um JSON que o jogo não lê.
+func TestExportRefusesTheSaveItself(t *testing.T) {
+	path := copyFixture(t, "../../tests/fixtures/file2.rpgsave")
+	f := mustOpen(t, path)
+	link := filepath.Join(t.TempDir(), "atalho.json")
+	if err := os.Link(path, link); err != nil {
+		t.Skip("sem links neste sistema:", err)
+	}
+	want, _ := os.ReadFile(path)
+	for _, dst := range []string{path, link} {
+		if f.ExportTo(dst) == nil {
+			t.Errorf("exportou para %s", dst)
+		}
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, want) {
+		t.Error("o save foi trocado")
+	}
+	if err := f.ExportTo(path + ".json"); err != nil {
+		t.Error(err)
+	}
+}
