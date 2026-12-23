@@ -54,6 +54,8 @@ It prepares the game; to translate it, use [Slime RPG](https://github.com/BGLuis
 
 Saves from any of these engines also open when wrapped in gzip, zlib or base64 (e.g. a gzipped `.rvdata2`) and are written back the same way.
 
+⚠️ Zstd, LZ4 (frame), Brotli, BZip2, XZ, LZMA and Base64URL are also accepted around a save, but they are experimental: tested only with synthetic saves, compressed by the original tools.
+
 ⚠️ Experimental: they also open from inside a ZIP or TAR (including `.tar.gz`), tested only with synthetic archives. The archive must hold a single save and at most 1000 files, and the save can't be password-protected. When writing, the other files keep their content, order, names, dates and permissions; in a ZIP, only secondary metadata such as the access date is lost.
 
 # 📋 Motivation
