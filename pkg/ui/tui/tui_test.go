@@ -240,3 +240,23 @@ func TestFitCutsHugeTextQuickly(t *testing.T) {
 		t.Errorf("levou %s", d)
 	}
 }
+
+// Dois campos podem ter o mesmo valor e tipos diferentes; quem edita precisa ver
+// o tipo, e o nome sozinho continua servindo para voltar ao nó.
+func TestTreeShowsStoredType(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "SaveFile.es3")
+	os.WriteFile(path, []byte(`{"gold":{"__type":"int","value":5},"hero":{"__type":"Hero","value":{"hp":1}}}`), 0o644)
+	lib, _ := library.Load(filepath.Join(dir, "library.json"))
+	m := New(lib, path)
+	press(m, "tab")
+	for _, want := range []string{"gold  (int)", "hero  (Hero)"} {
+		if !strings.Contains(m.View(), want) {
+			t.Errorf("faltou %q em:\n%s", want, m.View())
+		}
+	}
+	press(m, "down", "enter", "esc")
+	if r := m.rows[m.visible[m.cursor]]; r.name != "hero" {
+		t.Errorf("o cursor voltou para %q", r.name)
+	}
+}

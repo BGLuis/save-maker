@@ -337,15 +337,16 @@
     const more = (from) => {
       for (const n of nodes.slice(from, from + PAGE)) {
         const at = [...path, n.key];
+        const type = n.type ? [el('small', {}, n.type), ' '] : [];
         if (n.kind === 'object' || n.kind === 'array') {
-          const details = el('details', {}, el('summary', {}, el('span', { className: 'mono' }, n.key), ' ', el('small', {}, `${n.children} ${n.kind === 'array' ? 'posições' : 'campos'}`)));
+          const details = el('details', {}, el('summary', {}, el('span', { className: 'mono' }, n.key), ' ', ...type, el('small', {}, `${n.children} ${n.kind === 'array' ? 'posições' : 'campos'}`)));
           details.addEventListener('toggle', async () => {
             const children = await attempt(() => branch(at));
             if (children) details.append(children);
           }, { once: true });
           list.append(el('li', {}, details));
         } else {
-          list.append(el('li', { className: 'leaf' }, el('span', { className: 'mono' }, n.key), el('input', {
+          list.append(el('li', { className: 'leaf' }, el('span', { className: 'mono' }, n.key), ...type, el('input', {
             type: 'text', className: 'mono', value: n.value, readOnly: n.readOnly, 'aria-label': at.join('.'),
             title: n.readOnly ? 'Somente leitura' : '',
             onchange: (e) => apply(() => call('SetNode', at, e.target.value)),

@@ -16,7 +16,7 @@ import (
 )
 
 // Extensions são as extensões de save reconhecidas.
-var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".json", ".dat", ".txt"}
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt"}
 
 const maxUndo = 30
 
@@ -86,6 +86,9 @@ func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
 		if doc, docErr = openWolf(data, box, db); !errors.Is(docErr, wolf.ErrNotSave) {
 			return true
 		}
+		if doc, docErr = openES3(data, box, ext); !errors.Is(docErr, errNotES3) {
+			return true
+		}
 		v, box, ok := parseJSON(data, box)
 		if ok {
 			doc, docErr = bindJSON(v, box, "", db)
@@ -99,6 +102,8 @@ func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
 		return openSigned(data, bare, ext, db)
 	case err == errNotJSON && ext == ".sav":
 		return nil, wolf.ErrNotSave
+	case err == errNotJSON && ext == ".es3":
+		return nil, errES3Encrypted
 	}
 	return nil, err
 }
@@ -262,9 +267,9 @@ func jsonOf(d Document) *jsonDoc {
 	return nil
 }
 
-// Export devolve o save em JSON legível. Só o de MV, MZ e JSON genérico pode ser
-// importado de volta; os outros formatos geram, para consulta, a árvore de dados
-// inteira ou, se não a oferecem, um resumo.
+// Export devolve o save em JSON legível. Só o de MV, MZ, JSON genérico e Easy
+// Save 3 pode ser importado de volta; os outros formatos geram, para consulta, a
+// árvore de dados inteira ou, se não a oferecem, um resumo.
 func (f *File) Export() []byte {
 	out := ojson.NewObject()
 	if d := jsonOf(f.Doc); d != nil {
@@ -272,6 +277,13 @@ func (f *File) Export() []byte {
 		out.Set("engine", d.engine)
 		out.Set("compression", d.box.String())
 		out.Set("data", d.root)
+		return ojson.MarshalIndent(out)
+	}
+	if d, ok := f.Doc.(*es3Doc); ok {
+		out.Set("format", "json")
+		out.Set("engine", d.Engine())
+		out.Set("compression", d.box.String())
+		out.Set("data", d.export())
 		return ojson.MarshalIndent(out)
 	}
 	if t, ok := f.Doc.(Tree); ok {
@@ -361,6 +373,9 @@ func Import(data []byte, compression string) ([]byte, error) {
 		if box, err = parseContainer(compression); err != nil {
 			return nil, err
 		}
+	}
+	if text, ok := payload.(string); ok {
+		return importES3(text, box)
 	}
 	out := box.encode(payload)
 	// O lzstring só guarda texto: "lzstring+gzip", por exemplo, perderia dados.
