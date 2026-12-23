@@ -7,7 +7,7 @@ vars:
   BIN_DIR: bin
   MAIN_PKG: ./cmd/save-maker
   VERSION:
-    sh: git describe --tags --always --dirty 2>/dev/null || echo "0.1.0-dev"
+    sh: git describe --tags --exclude python-final --always --dirty 2>/dev/null || echo "0.1.0-dev"
   COMMIT:
     sh: git rev-parse --short HEAD 2>/dev/null || echo "none"
   DATE:

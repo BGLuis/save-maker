@@ -7,46 +7,6 @@ on:
     branches: [ main, master ]
 
 jobs:
-  test:
-    name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-latest, windows-latest ]
-        python-version: [ "3.12" ]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: "pip"
-
-      - name: Install system dependencies (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-tk xvfb
-
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Run tests with pytest (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          xvfb-run pytest -v
-
-      - name: Run tests with pytest (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          pytest -v
-
   go:
     name: Go
     runs-on: ubuntu-24.04
@@ -86,3 +46,22 @@ jobs:
           GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/save-maker
           GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/save-maker
           GOOS=windows GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/save-maker
+
+  go-windows:
+    name: Go (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: go test
+        run: go test ./...

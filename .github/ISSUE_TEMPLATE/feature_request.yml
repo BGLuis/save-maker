@@ -28,8 +28,9 @@ body:
       label: Área Principal de Impacto / Main Area of Impact
       options:
         - "Suporte a novos motores ou formatos de save"
-        - "Interface Gráfica (GUI CustomTkinter)"
-        - "Interface de Terminal (TUI Rich)"
+        - "Interface Gráfica (janela)"
+        - "Interface de Terminal (TUI)"
+        - "Desempacotar ou decifrar jogos"
         - "Autodescoberta de banco de dados do jogo"
         - "Integração com Desktop Linux"
         - "Performance e Otimização"

@@ -4,11 +4,10 @@
 # ==============================================================================
 set -e
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CLI_WRAPPER="${SAVE_MAKER_BIN:-$PROJECT_ROOT/scripts/rpg-save-editor}"
+CLI_WRAPPER="${SAVE_MAKER_BIN:-$HOME/.local/bin/save-maker}"
 
 echo "--- Instalando Integração com o Desktop Linux ---"
-echo "Diretório do projeto: $PROJECT_ROOT"
+echo "Executável: $CLI_WRAPPER"
 
 # 1. Registrar Tipos MIME para saves de RPG Maker
 MIME_DIR="$HOME/.local/share/mime/packages"

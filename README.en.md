@@ -94,13 +94,7 @@ go test ./...
 ```
 
 # 🐍 Python version
-The original version, with only the save editor, is still in the repository (`main.py` and `scripts/`). It requires Python 3.10+ and Tkinter:
-```sh
-make venv
-make gui   # window
-make run   # terminal
-make test
-```
+The original version, with only the save editor, is in the [`legacy/python`](https://github.com/BGLuis/save-maker/tree/legacy/python) branch and no longer receives changes.
 
 # 🙏 Credits
 The Enigma Virtual Box unpacker (`pkg/enigma`) is a Go port of [evbunpack](https://github.com/mos9527/evbunpack), under the [Apache 2.0](pkg/enigma/LICENSE) license.

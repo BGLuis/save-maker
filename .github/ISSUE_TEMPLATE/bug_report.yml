@@ -20,9 +20,9 @@ body:
     attributes:
       label: Interface Utilizada / Interface Used
       options:
-        - "GUI Moderna (CustomTkinter)"
-        - "CLI / TUI Interativa no Terminal (Rich)"
-        - "Comando CLI (export / import)"
+        - "Janela (--gui)"
+        - "Terminal interativo (--tui)"
+        - "Linha de comando (info, unpack, decrypt, encrypt, export, import)"
         - "Outro / Não aplicável"
     validations:
       required: true
@@ -39,7 +39,7 @@ body:
       label: Passos para Reproduzir / Steps to Reproduce
       description: Como reproduzir o problema passo a passo.
       placeholder: |
-        1. Iniciar Save Maker com 'make gui' ou 'make run'
+        1. Iniciar o Save Maker com 'save-maker --gui' ou 'save-maker --tui'
         2. Carregar o arquivo de save '...'
         3. Alterar o valor de '...'
         4. O erro ocorre
@@ -59,10 +59,10 @@ body:
       description: Cole aqui a mensagem de erro ou traceback do terminal, se houver.
       render: shell
   - type: input
-    id: os-python
+    id: os-version
     attributes:
-      label: Sistema Operacional e Versão do Python / OS & Python Version
-      placeholder: Ex: Ubuntu 22.04 LTS / Arch Linux - Python 3.11
+      label: Sistema Operacional e Versão do Save Maker / OS & Save Maker Version
+      placeholder: Ex: Ubuntu 22.04 LTS / Windows 11 - saída de save-maker version
     validations:
       required: true
   - type: checkboxes

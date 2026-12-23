@@ -95,13 +95,7 @@ go test ./...
 ```
 
 # 🐍 Versão em Python
-A versão original, só com o editor de saves, continua no repositório (`main.py` e `scripts/`). Requer Python 3.10+ e Tkinter:
-```sh
-make venv
-make gui   # janela
-make run   # terminal
-make test
-```
+A versão original, só com o editor de saves, está na branch [`legacy/python`](https://github.com/BGLuis/save-maker/tree/legacy/python) e não recebe mais mudanças.
 
 # 🙏 Créditos
 O desempacotador do Enigma Virtual Box (`pkg/enigma`) é um porte em Go do [evbunpack](https://github.com/mos9527/evbunpack), sob a licença [Apache 2.0](pkg/enigma/LICENSE).

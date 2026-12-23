@@ -28,10 +28,10 @@ Ex: *Fixes #12*, *Closes #34*
 
 Descreva os passos e testes realizados para validar as alterações:
 
-- [ ] Testes automatizados executados (`make test`)
+- [ ] Testes automatizados executados (`go test ./...`)
 - [ ] Testado manualmente com arquivo(s) de save de exemplo
-- [ ] Testado na GUI (`make gui`)
-- [ ] Testado na TUI / CLI interativa (`make run`)
+- [ ] Testado na GUI (`save-maker --gui`)
+- [ ] Testado na TUI / CLI interativa (`save-maker --tui`)
 
 ---
 
