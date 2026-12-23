@@ -40,8 +40,11 @@ func treeJSON(t Tree, path []string, n Node) any {
 		obj, arr := ojson.NewObject(), &ojson.Array{}
 		for _, c := range children {
 			v := treeJSON(t, append(slices.Clone(path), c.Key), c)
-			obj.Set(c.Key, v)
-			arr.Items = append(arr.Items, v)
+			if n.Kind == "array" {
+				arr.Items = append(arr.Items, v)
+			} else {
+				obj.Set(c.Key, v)
+			}
 		}
 		if n.Kind == "array" {
 			return arr

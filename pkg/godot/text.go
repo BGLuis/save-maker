@@ -173,6 +173,9 @@ func (p *textParser) value(depth int) (node, error) {
 	if depth > maxDepth {
 		return node{}, errDepth
 	}
+	if err := p.f.add(1); err != nil {
+		return node{}, err
+	}
 	// Um valor vazio na linha da chave não é gravado pelo Godot.
 	if depth == 0 && (p.peek() == '\n' || p.peek() == ';') {
 		return node{}, errSyntax
@@ -281,6 +284,9 @@ func (p *textParser) construct(k kind, depth int) (node, error) {
 		return n, err
 	case kPackedString:
 		err := p.list(')', func() error {
+			if err := p.f.add(1); err != nil {
+				return err
+			}
 			v, err := p.str(kString)
 			n.children = append(n.children, v)
 			return err
@@ -326,6 +332,9 @@ func (p *textParser) construct(k kind, depth int) (node, error) {
 func (p *textParser) numbers(k kind) ([]node, error) {
 	var out []node
 	err := p.list(')', func() error {
+		if err := p.f.add(1); err != nil {
+			return err
+		}
 		c := p.next()
 		start := p.pos
 		var n node

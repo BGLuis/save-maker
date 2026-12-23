@@ -336,3 +336,29 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// Um arquivo comprimido de poucos KB pode guardar milhões de valores, e abri-lo
+// tomaria vários GB.
+func TestTooManyValuesAreRefused(t *testing.T) {
+	array := func(k kind, count int) []byte {
+		body := binary.LittleEndian.AppendUint32(nil, uint32(k))
+		body = binary.LittleEndian.AppendUint32(body, uint32(count))
+		body = append(body, make([]byte, 4*count)...)
+		return append(binary.LittleEndian.AppendUint32(nil, uint32(len(body))), body...)
+	}
+	for name, data := range map[string][]byte{
+		"Array":              array(kArray, maxValues),
+		"PackedFloat32Array": array(kPackedFloat32, maxValues),
+		"PackedStringArray":  array(kPackedString, maxValues),
+		"PackedColorArray":   array(kPackedColor, maxValues),
+		"texto":              []byte("a=[" + strings.Repeat("1,", maxValues) + "]"),
+		"números no texto":   []byte("a=PackedInt32Array(" + strings.Repeat("1,", maxValues) + ")"),
+	} {
+		if _, err := Parse(data); !errors.Is(err, errTooMany) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := Parse(array(kPackedFloat32, 1000)); err != nil {
+		t.Errorf("um vetor comum foi recusado: %v", err)
+	}
+}

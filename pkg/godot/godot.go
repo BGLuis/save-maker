@@ -156,7 +156,14 @@ const classKey = "(classe)"
 
 const maxDepth = 1024 // o limite do próprio Godot
 
-var errDepth = errors.New("aninhamento excessivo")
+// maxValues limita a memória: cada valor ocupa 4 bytes ou menos no arquivo e muito
+// mais do que isso na árvore, e um arquivo comprimido pode declarar milhões deles.
+const maxValues = 4 << 20
+
+var (
+	errDepth   = errors.New("aninhamento excessivo")
+	errTooMany = fmt.Errorf("o save do Godot tem mais de %d valores", maxValues)
+)
 
 // Node é um valor mostrado na árvore.
 type Node struct {
@@ -173,6 +180,7 @@ type File struct {
 	data   []byte
 	root   []node
 	vars   []int // no binário, a posição de cada valor de store_var
+	count  int
 }
 
 // Parse reconhece o formato pelo conteúdo.
@@ -181,11 +189,19 @@ func Parse(data []byte) (*File, error) {
 		return nil, ErrEncrypted
 	}
 	for _, binary := range []bool{true, false} {
-		if f, err := open(data, binary); err == nil {
-			return f, nil
+		if f, err := open(data, binary); err == nil || errors.Is(err, errTooMany) {
+			return f, err
 		}
 	}
 	return nil, ErrNotGodot
+}
+
+// add conta n valores antes que eles ocupem memória.
+func (f *File) add(n int) error {
+	if f.count += n; f.count > maxValues {
+		return errTooMany
+	}
+	return nil
 }
 
 func open(data []byte, binary bool) (*File, error) {

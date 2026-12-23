@@ -128,6 +128,9 @@ func (p *binParser) value(depth int) (node, error) {
 	if depth > maxDepth {
 		return node{}, errDepth
 	}
+	if err := p.f.add(1); err != nil {
+		return node{}, err
+	}
 	header, err := p.u32()
 	if err != nil {
 		return node{}, err
@@ -202,6 +205,9 @@ func (p *binParser) composite(k kind, wide bool) (node, error) {
 	if intParts(k) {
 		scalar = kInt
 	}
+	if err := p.f.add(len(parts[k])); err != nil {
+		return node{}, err
+	}
 	numbers := make([]node, len(parts[k]))
 	for i := range numbers {
 		var err error
@@ -220,6 +226,9 @@ func (p *binParser) packed(k kind, wide bool) ([]node, error) {
 	element := packed[k]
 	var out []node
 	for range count {
+		if err := p.f.add(1); err != nil {
+			return nil, err
+		}
 		var n node
 		if parts[element] != nil {
 			n, err = p.composite(element, wide)
@@ -241,6 +250,9 @@ func (p *binParser) strings() ([]node, error) {
 	}
 	var out []node
 	for range count {
+		if err := p.f.add(1); err != nil {
+			return nil, err
+		}
 		n, err := p.str(kString)
 		if err != nil {
 			return nil, err
