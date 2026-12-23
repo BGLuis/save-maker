@@ -1,5 +1,5 @@
 // Package native é a janela do Save Maker desenhada pelo próprio MyGo, sem
-// webview. Ainda é experimental: do save, edita o que a visão geral, os personagens e o inventário mostram.
+// webview. Ainda é experimental.
 package native
 
 import (

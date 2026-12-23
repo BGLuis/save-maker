@@ -148,13 +148,17 @@ func loadPacked(base, saveDir string) *DB {
 	for _, pattern := range []string{"*.rgss3a", "*.rgss2a", "*.rgssad"} {
 		matches, _ := filepath.Glob(filepath.Join(base, pattern))
 		for _, m := range matches {
+			// Abrir um pipe esperaria para sempre.
+			if info, err := os.Stat(m); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
 			a, err := rgssad.Open(m)
 			if err != nil {
 				continue
 			}
 			db := load(func(name string) []byte {
 				for _, e := range a.Entries {
-					if strings.EqualFold(e.Path, "Data/"+name) {
+					if strings.EqualFold(e.Path, "Data/"+name) && e.Size <= fileLimit {
 						data, _ := a.Read(e)
 						return data
 					}

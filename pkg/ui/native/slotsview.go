@@ -371,7 +371,10 @@ func (a *app) slotDetail(c *ui.Context, p palette, s library.Slot, data *summary
 		ui.Text(c, "Não consegui ler este save. O arquivo continua como estava.").FontSize(13).TextColor(p.danger)
 		return
 	}
-	steps := "—"
+	steps, gold := "—", "—"
+	if data.hasGold {
+		gold = number(data.gold)
+	}
 	if data.playtime != "" || data.steps > 0 {
 		steps = number(data.steps)
 	}
@@ -379,7 +382,7 @@ func (a *app) slotDetail(c *ui.Context, p palette, s library.Slot, data *summary
 		for _, tile := range []struct {
 			label, value string
 			color        ui.Color
-		}{{"TEMPO", data.time(), p.text}, {"OURO", data.money(), p.goldText}, {"PASSOS", steps, p.text}} {
+		}{{"TEMPO", data.time(), p.text}, {"OURO", gold, p.goldText}, {"PASSOS", steps, p.text}} {
 			ui.Column(c).Grow(1).Shrink(0).Padding(8, 8).Gap(4).Radius(8).Background(p.raised).Children(func() {
 				ui.Text(c, tile.label).FontSize(11).FontWeight(600).LetterSpacing(0.5).TextColor(p.muted).SingleLine()
 				ui.Text(c, tile.value).Font(mono).FontSize(13).TextColor(tile.color).SingleLine()
