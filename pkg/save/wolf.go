@@ -37,6 +37,19 @@ func (d *wolfDoc) Container() string {
 	return "XOR"
 }
 
+func (d *wolfDoc) Missing() []Section {
+	out := []Section{SectionSwitches}
+	for _, kind := range gamedb.Kinds {
+		if table, _ := d.inventoryTable(kind); table < 0 {
+			out = append(out, Section(kind))
+		}
+	}
+	if !slices.ContainsFunc(d.db.Wolf.Variable, func(t wolf.Type) bool { return gamedb.IsWolfKind(t.Name, gamedb.WolfActors) }) {
+		out = append(out, SectionParty)
+	}
+	return out
+}
+
 func (d *wolfDoc) Bytes() ([]byte, error)    { return d.Save.Bytes(), nil }
 func (d *wolfDoc) snapshot() ([]byte, error) { return d.Bytes() }
 

@@ -61,6 +61,7 @@ func openLSD(data []byte, db *gamedb.DB) (Document, error) {
 
 func (d *lsdDoc) Engine() string            { return "RPG Maker 2000/2003" }
 func (d *lsdDoc) Container() string         { return "LCF" }
+func (d *lsdDoc) Missing() []Section        { return []Section{SectionWeapons, SectionArmors} }
 func (d *lsdDoc) snapshot() ([]byte, error) { return d.Bytes() }
 
 func (d *lsdDoc) restore(data []byte) error {

@@ -227,7 +227,8 @@ func jsonOf(d Document) *jsonDoc {
 }
 
 // Export devolve o save em JSON legível. Só o de MV, MZ e JSON genérico pode ser
-// importado de volta; os outros formatos geram um resumo para consulta.
+// importado de volta; os outros formatos geram, para consulta, a árvore de dados
+// inteira ou, se não a oferecem, um resumo.
 func (f *File) Export() []byte {
 	out := ojson.NewObject()
 	if d := jsonOf(f.Doc); d != nil {
@@ -235,6 +236,12 @@ func (f *File) Export() []byte {
 		out.Set("engine", d.engine)
 		out.Set("compression", d.box.String())
 		out.Set("data", d.root)
+		return ojson.MarshalIndent(out)
+	}
+	if t, ok := f.Doc.(Tree); ok {
+		out.Set("format", "tree")
+		out.Set("engine", f.Doc.Engine())
+		out.Set("data", treeJSON(t, nil, Node{Kind: "object"}))
 		return ojson.MarshalIndent(out)
 	}
 	out.Set("format", "summary")

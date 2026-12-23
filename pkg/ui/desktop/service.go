@@ -69,6 +69,9 @@ type State struct {
 	CanUndo   bool         `json:"canUndo"`
 	CanRedo   bool         `json:"canRedo"`
 	Warning   string       `json:"warning"`
+
+	// Missing são as seções que o formato não oferece e a página esconde.
+	Missing []save.Section `json:"missing"`
 }
 
 func (s *Service) state() *State {
@@ -80,7 +83,7 @@ func (s *Service) state() *State {
 		Path: f.Path, Filename: filepath.Base(f.Path),
 		Title:  library.Title(library.GameDir(filepath.Dir(f.Path)), f.DB.Title),
 		Engine: f.Doc.Engine(), Container: f.Doc.Container(), Currency: f.DB.Currency,
-		Actors: f.Doc.Actors(), Database: f.DB.Dir,
+		Actors: f.Doc.Actors(), Database: f.DB.Dir, Missing: f.Doc.Missing(),
 		Dirty: f.Dirty(), CanUndo: f.CanUndo(), CanRedo: f.CanRedo(),
 	}
 	st.Gold, st.HasGold = f.Doc.Gold()

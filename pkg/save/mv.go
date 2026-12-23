@@ -13,6 +13,8 @@ import (
 // mvDoc é um save do RPG Maker MV ou MZ.
 type mvDoc struct{ *jsonDoc }
 
+func (d *mvDoc) Missing() []Section { return nil }
+
 func (d *mvDoc) party() *ojson.Object { return d.root.Object("party") }
 
 func (d *mvDoc) Gold() (int, bool) { return ojson.AsInt(field(d.party(), "_gold")) }
