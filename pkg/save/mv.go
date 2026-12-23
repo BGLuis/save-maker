@@ -37,6 +37,16 @@ var paramStats = []struct{ key, label string }{
 	{"agi_plus", "Bônus agilidade"}, {"luk_plus", "Bônus sorte"},
 }
 
+// classBase devolve o valor da classe no nível, ou nil se o banco não o conhece.
+func classBase(db *gamedb.DB, class, level, param int) *int {
+	// A curva do editor vai até o nível 99, e a classe conhecida sempre dá HP.
+	if level < 1 || level > 99 || db.ClassParam(class, 0, level) == 0 {
+		return nil
+	}
+	v := db.ClassParam(class, param, level)
+	return &v
+}
+
 // maxStats calcula o HP e o MP máximos. O motor não os grava: soma a curva da
 // classe, o bônus e o equipamento.
 func maxStats(db *gamedb.DB, class, level int, plus func(i int) int) []Stat {
@@ -94,7 +104,7 @@ func (d *mvDoc) Actors() []Actor {
 		}
 		stats = append(stats, maxStats(d.db, class, level, func(i int) int { return plus[i] })...)
 		for i, p := range paramStats {
-			stats = append(stats, Stat{Key: p.key, Label: p.label, Value: plus[i]})
+			stats = append(stats, Stat{Key: p.key, Label: p.label, Value: plus[i], Base: classBase(d.db, class, level, i)})
 		}
 		out = append(out, Actor{ID: strconv.Itoa(id), Name: name, InParty: slices.Contains(members, id), Stats: stats})
 	}

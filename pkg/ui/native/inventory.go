@@ -15,12 +15,27 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-type itemKey struct {
+// fieldKey nomeia um número editável: a quantidade do item id de kind, ou o
+// atributo id do herói hero.
+type fieldKey struct {
+	hero string
 	kind gamedb.Kind
 	id   string
 }
 
-// field é o campo de quantidade de um item. text diferente de base é um valor
+func itemKey(kind gamedb.Kind, id string) fieldKey { return fieldKey{kind: kind, id: id} }
+
+// value é o que o save guarda em k.
+func (d *openSave) value(k fieldKey) int { return valueIn(k, d.owned, d.stats) }
+
+func valueIn(k fieldKey, owned map[gamedb.Kind]map[string]int, stats map[fieldKey]int) int {
+	if k.hero != "" {
+		return stats[k]
+	}
+	return owned[k.kind][k.id]
+}
+
+// field é o campo de um número. text diferente de base é um valor
 // digitado e ainda não aplicado.
 type field struct {
 	text, base, problem string
@@ -33,11 +48,11 @@ func (f *field) reset(n int) {
 	f.base, f.problem = f.text, ""
 }
 
-func (d *openSave) field(k itemKey) *field {
+func (d *openSave) field(k fieldKey) *field {
 	f := d.fields[k]
 	if f == nil {
 		f = new(field)
-		f.reset(d.owned[k.kind][k.id])
+		f.reset(d.value(k))
 		d.fields[k] = f
 	}
 	return f
@@ -267,48 +282,11 @@ func (d *openSave) withTyped(kind gamedb.Kind, items []save.Item) []save.Item {
 }
 
 // showItem leva a janela até a linha de k.
-func (a *app) showItem(k itemKey) {
+func (a *app) showItem(k fieldKey) {
 	d := a.doc
 	a.screen = inventoryView
 	d.inv.tab = slices.Index(d.kinds(), k.kind)
 	d.inv.filter, d.inv.reveal = "", k.id
-}
-
-// setItem muda a quantidade de um item.
-func (a *app) setItem(k itemKey, n int) {
-	d := a.doc
-	if d.leaving {
-		return
-	}
-	f := d.field(k)
-	f.reset(d.owned[k.kind][k.id])
-	if n == d.owned[k.kind][k.id] {
-		return
-	}
-	if err := d.f.Edit(func(doc save.Document) error { return doc.SetItem(k.kind, k.id, n) }); err != nil {
-		a.notice = "Não consegui mudar a quantidade: " + library.Printable(err.Error())
-		return
-	}
-	d.changed()
-}
-
-// step soma delta à quantidade, partindo do que estiver digitado.
-func (a *app) step(k itemKey, delta int) {
-	d := a.doc
-	f := d.field(k)
-	limit := itemLimit(d.engine)
-	n := d.owned[k.kind][k.id]
-	if f.text != f.base {
-		if typed, err := parseAmount(f.text, limit); err == nil {
-			n = typed
-		}
-	}
-	if delta > 0 && n >= limit {
-		f.bumped = true
-	} else {
-		n = max(0, n+delta)
-	}
-	a.setItem(k, n)
 }
 
 // selection são as linhas marcadas, na ordem da tabela.
@@ -332,7 +310,7 @@ func (a *app) setSelected(c *ui.Context, n int, done string) {
 	var change []string
 	for _, id := range d.selection() {
 		// O pedido vale mais que o que estava digitado nessas linhas.
-		d.field(itemKey{kind, id}).reset(d.owned[kind][id])
+		d.field(itemKey(kind, id)).reset(d.owned[kind][id])
 		if d.owned[kind][id] != n {
 			change = append(change, id)
 		}
@@ -379,7 +357,7 @@ func (a *app) addItem(c *ui.Context) {
 		v.panelErr = "A quantidade tem de ser pelo menos 1."
 		return
 	}
-	k := itemKey{kind, strconv.Itoa(id)}
+	k := itemKey(kind, strconv.Itoa(id))
 	if err := d.f.Edit(func(doc save.Document) error { return doc.SetItem(k.kind, k.id, n) }); err != nil {
 		v.panelErr = library.Printable(err.Error())
 		return

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/BGLuis/save-maker/pkg/library"
+	"github.com/BGLuis/save-maker/pkg/save"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -75,6 +76,9 @@ func (a *app) sidebar(c *ui.Context, p palette, dark bool) {
 					})
 					if a.navItem(c, p, "Visão geral", iconGrid, "Ctrl 1", a.screen == saveView) {
 						a.screen = saveView
+					}
+					if a.doc.has(save.SectionParty) && a.navItem(c, p, "Personagens", iconUsers, "Ctrl 2", a.screen == charactersView) {
+						a.screen = charactersView
 					}
 					if a.doc.hasInventory() && a.navItem(c, p, "Inventário", iconPackage, "Ctrl 3", a.screen == inventoryView) {
 						a.screen = inventoryView

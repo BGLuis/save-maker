@@ -278,7 +278,7 @@ func (a *app) itemRow(c *ui.Context, p palette, r invRow, desc float32) {
 	d := a.doc
 	v := &d.inv
 	kind := v.key.kind
-	k := itemKey{kind, r.id}
+	k := itemKey(kind, r.id)
 	n := d.owned[kind][r.id]
 	f := d.field(k)
 	on := v.selected[r.id]
@@ -321,73 +321,7 @@ func (a *app) itemRow(c *ui.Context, p palette, r invRow, desc float32) {
 				ui.Text(c, d.descriptions[kind][r.id]).FontSize(12).TextColor(p.secondary).SingleLine().Shrink(1)
 			})
 		}
-		ui.Row(c).Width(qtyColumn).Padding(0, 8).Children(func() { a.stepper(c, p, k, f, r.name) })
-	})
-}
-
-func (a *app) stepper(c *ui.Context, p palette, k itemKey, f *field, name string) {
-	d := a.doc
-	push := float32(0)
-	if f.bumped {
-		f.bumped, f.bumpedAt = false, c.Now()
-	}
-	if age := c.Now().Sub(f.bumpedAt); !f.bumpedAt.IsZero() && age < bumpHold {
-		push = -4
-		c.After(bumpHold - age)
-	}
-	border := p.borderStrong
-	switch {
-	case f.problem != "":
-		border = p.danger
-	case f.text != f.base:
-		border = p.goldText
-	}
-	arrow := func(label string, icon *ui.SVG, delta int, on bool) ui.Element {
-		b := button(c.Key(label), label, p.raised, p.hover).Width(28).Height(26).Disabled(!on)
-		b.Children(func() {
-			fg := p.text
-			if !on {
-				fg = p.muted
-			}
-			ui.Icon(c, icon).FontSize(14).TextColor(fg)
-		})
-		if b.Clicked() {
-			a.step(k, delta)
-		}
-		return b
-	}
-	ui.Row(c).Width(102).Height(28).Shrink(0).Radius(6).Background(p.raised).Border(1, border).Children(func() {
-		arrow("Menos "+name, iconMinus, -1, d.owned[k.kind][k.id] > 0 || f.text != f.base).Radius(5, 0, 0, 5)
-		ui.Box(c.Key("amount")).Width(44).Height(26).Shrink(0).AnimatePose(ui.Pose{Y: push}, bite).Children(func() {
-			// A chave nova a cada edição tira o foco e o histórico de digitação do
-			// campo, para Ctrl+Z voltar a valer para o save.
-			in := ui.TextInputBase(c.Key(d.rev), &f.text).Label("Quantidade de " + name).Absolute().Left(0).Top(4).Width(44).
-				Font(mono).FontSize(13).TextAlign(ui.Center)
-			if in.Changed() {
-				f.problem = ""
-			}
-			if in.Submitted() {
-				if n, err := parseAmount(f.text, itemLimit(d.engine)); err != nil {
-					f.problem = err.Error()
-				} else {
-					a.setItem(k, n)
-				}
-			}
-			// Sem edição, o número é um texto por cima do campo, que rola ao mudar.
-			typing := in.Focused() || f.text != f.base
-			shown := float32(1)
-			if typing {
-				shown = 0
-			} else {
-				in.TextColor(ui.Transparent)
-			}
-			n, _ := strconv.Atoi(f.base)
-			ui.Row(c.Key("shown")).Absolute().Left(0).Top(0).Width(44).Height(26).Center().PassThrough().Opacity(shown).Children(func() {
-				ui.Text(c, number(n)).Font(mono).FontSize(13).SingleLine().PassThrough().
-					ContentTransition(ui.ContentTransition{Numeric: true, Down: f.down})
-			})
-		})
-		arrow("Mais "+name, iconPlus, 1, true).Radius(0, 5, 5, 0)
+		ui.Row(c).Width(qtyColumn).Padding(0, 8).Children(func() { a.stepper(c, p, k, f, r.name, false) })
 	})
 }
 

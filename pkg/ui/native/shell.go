@@ -97,6 +97,8 @@ func (a *app) topbar(c *ui.Context, p palette) {
 			title = a.info.Title
 		case saveView:
 			title = "Visão geral"
+		case charactersView:
+			title = "Personagens"
 		case inventoryView:
 			title = "Inventário"
 		}
@@ -117,12 +119,17 @@ const saveHold = 1400 * time.Millisecond
 func (a *app) saveButtons(c *ui.Context, p palette) {
 	d := a.doc
 	width, _ := c.Size()
+	labels := width >= compactBelow
+	// "Personagens" é o título mais longo: os rótulos cedem o lugar a ele antes.
+	if a.screen == charactersView {
+		labels = width >= compactBelow+80
+	}
 	// tool é um botão do topo; sem espaço, o rótulo só existe para leitores de tela.
 	tool := func(label string, icon *ui.SVG, bg, hover, fg ui.Color, on bool) ui.Element {
 		b := button(c.Key(label), label, bg, hover).Height(36).Shrink(0).Padding(0, 12).Gap(8).Radius(8).TextColor(fg).Disabled(!on)
 		b.Children(func() {
 			ui.Icon(c, icon).FontSize(16).ContentTransition(ui.ContentTransition{})
-			if width >= compactBelow {
+			if labels {
 				ui.Text(c, label).FontWeight(500).SingleLine()
 			}
 		})

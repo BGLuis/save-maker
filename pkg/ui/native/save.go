@@ -37,12 +37,18 @@ type openSave struct {
 	steps        int
 	heroes       int // personagens do save
 	party        []save.Actor
+	actors       []save.Actor // todos, com os nomes prontos para a tela
+
+	// Atributos de cada herói, agora e ao abrir.
+	stats, openedStats map[fieldKey]int
+	expFollows         bool // no XP e no VX, se mudar o nível muda a EXP
+	chars              charState
 
 	// Quantidades por categoria: agora, ao abrir, e os nomes dos itens do save.
 	owned, opened map[gamedb.Kind]map[string]int
 	itemNames     map[gamedb.Kind]map[string]string
 	descriptions  map[gamedb.Kind]map[string]string
-	fields        map[itemKey]*field // os campos de quantidade já mostrados
+	fields        map[fieldKey]*field // os campos numéricos já mostrados
 	inv           inventoryState
 
 	rev     int  // muda a cada edição, desfazer e refazer
@@ -62,7 +68,7 @@ func newOpenSave(f *save.File, modified time.Time) *openSave {
 	}
 	d.descriptions = map[gamedb.Kind]map[string]string{}
 	d.itemNames = map[gamedb.Kind]map[string]string{}
-	d.fields = map[itemKey]*field{}
+	d.fields = map[fieldKey]*field{}
 	for _, kind := range gamedb.Kinds {
 		d.catalog[kind] = len(f.DB.Catalog(kind))
 		d.itemNames[kind] = map[string]string{}
@@ -74,7 +80,10 @@ func newOpenSave(f *save.File, modified time.Time) *openSave {
 		}
 	}
 	d.read()
-	d.opened = d.owned
+	d.opened, d.openedStats = d.owned, d.stats
+	if d.engine == "RPG Maker XP" || d.engine == "RPG Maker VX" {
+		d.expFollows = levelMovesExp(f)
+	}
 	d.loaded = d.gold
 	d.draft = strconv.Itoa(d.gold)
 	return d
@@ -101,17 +110,11 @@ func (d *openSave) read() {
 	d.gold, d.hasGold = d.f.Doc.Gold()
 	d.playtime, d.steps = d.f.Doc.Progress()
 	d.readItems()
-	d.heroes, d.party = 0, nil
-	if !d.has(save.SectionParty) {
-		return
-	}
-	actors := d.f.Doc.Actors()
-	d.heroes = len(actors)
-	d.party = slices.DeleteFunc(actors, func(a save.Actor) bool { return !a.InParty })
+	d.readActors()
 }
 
 func (d *openSave) changed() {
-	old, owned, typed := d.gold, d.owned, d.goldTyped()
+	old, owned, stats, typed := d.gold, d.owned, d.stats, d.goldTyped()
 	d.rev++
 	d.read()
 	d.down = d.gold < old
@@ -120,7 +123,12 @@ func (d *openSave) changed() {
 		d.draft, d.problem = strconv.Itoa(d.gold), ""
 	}
 	for k, f := range d.fields {
-		if was, n := owned[k.kind][k.id], d.owned[k.kind][k.id]; n != was {
+		// Um herói que saiu da lista não teria onde mostrar o que foi digitado.
+		if _, ok := d.stats[k]; k.hero != "" && !ok {
+			delete(d.fields, k)
+			continue
+		}
+		if was, n := valueIn(k, owned, stats), d.value(k); n != was {
 			f.down, f.problem = n < was, ""
 			f.text = strconv.Itoa(n)
 			f.base = f.text
@@ -418,18 +426,21 @@ func (a *app) applyTyped() bool {
 		}
 		gold = n
 	}
-	amounts := map[itemKey]int{}
-	for k, f := range d.fields {
-		if f.text == f.base {
-			continue
-		}
-		n, err := parseAmount(f.text, itemLimit(d.engine))
+	keys := d.typedKeys()
+	amounts := map[fieldKey]int{}
+	for _, k := range keys {
+		n, err := d.parse(k, d.fields[k].text)
 		if err != nil {
-			f.problem = err.Error()
-			a.showItem(k)
+			d.fields[k].problem = err.Error()
+			a.showField(k)
 			return false
 		}
 		amounts[k] = n
+	}
+	if k, problem := d.pairProblem(amounts); problem != "" {
+		d.field(k).problem = problem
+		a.showField(k)
+		return false
 	}
 	err := d.f.Edit(func(doc save.Document) error {
 		if gold >= 0 {
@@ -437,11 +448,11 @@ func (a *app) applyTyped() bool {
 				return err
 			}
 		}
-		for k, n := range amounts {
-			if n == d.owned[k.kind][k.id] {
+		for _, k := range keys {
+			if amounts[k] == d.value(k) {
 				continue
 			}
-			if err := doc.SetItem(k.kind, k.id, n); err != nil {
+			if err := store(doc, k, amounts[k]); err != nil {
 				return err
 			}
 		}
@@ -527,18 +538,35 @@ func maxGold(engine string) int {
 }
 
 // parseAmount lê um campo de ouro ou quantidade, com ou sem os pontos de milhar.
-func parseAmount(text string, limit int) (int, error) {
+func parseAmount(text string, limit int) (int, error) { return parseValue(text, 0, limit) }
+
+// parseValue lê um número de lo a hi; o sinal de menos só vale se lo é negativo.
+func parseValue(text string, lo, hi int) (int, error) {
 	text = strings.TrimSpace(text)
+	sign, hint := "", ", de zero para cima"
+	if lo < 0 {
+		hint = ""
+		for _, minus := range []string{"-", "−"} {
+			if rest, ok := strings.CutPrefix(text, minus); ok {
+				sign, text = "-", rest
+				break
+			}
+		}
+	}
 	groups := strings.Split(text, ".")
 	for i, g := range groups {
 		if g == "" || strings.Trim(g, "0123456789") != "" ||
 			len(groups) > 1 && (i == 0 && len(g) > 3 || i > 0 && len(g) != 3) {
-			return 0, errors.New("Digite um número inteiro, de zero para cima.")
+			return 0, errors.New("Digite um número inteiro" + hint + ".")
 		}
 	}
-	n, err := strconv.Atoi(strings.Join(groups, ""))
-	if err != nil || n > limit {
-		return 0, fmt.Errorf("Esse valor não cabe no save: o máximo é %s.", number(limit))
+	// Fora do int, Atoi devolve o extremo do lado do sinal e um erro.
+	n, err := strconv.Atoi(sign + strings.Join(groups, ""))
+	switch {
+	case n > hi || err != nil && sign == "":
+		return 0, fmt.Errorf("Esse valor não cabe no save: o máximo é %s.", number(hi))
+	case n < lo || err != nil:
+		return 0, fmt.Errorf("O mínimo é %s.", number(lo))
 	}
 	return n, nil
 }

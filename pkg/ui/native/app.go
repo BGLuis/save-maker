@@ -1,5 +1,5 @@
 // Package native é a janela do Save Maker desenhada pelo próprio MyGo, sem
-// webview. Ainda é experimental: do save, edita só o que a visão geral e o inventário mostram.
+// webview. Ainda é experimental: do save, edita o que a visão geral, os personagens e o inventário mostram.
 package native
 
 import (
@@ -9,6 +9,7 @@ import (
 
 	"github.com/BGLuis/save-maker/pkg/gameinfo"
 	"github.com/BGLuis/save-maker/pkg/library"
+	"github.com/BGLuis/save-maker/pkg/save"
 	"github.com/BGLuis/save-maker/pkg/ui/desktop"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -21,6 +22,7 @@ const (
 	startView screen = iota
 	gameView
 	saveView
+	charactersView
 	inventoryView
 )
 
@@ -153,7 +155,9 @@ func (a *app) home() {
 }
 
 // editing informa se a tela mostra o save para editar.
-func (a *app) editing() bool { return a.screen == saveView || a.screen == inventoryView }
+func (a *app) editing() bool {
+	return a.screen == saveView || a.screen == charactersView || a.screen == inventoryView
+}
 
 // chewing informa se a boca na tela é a do trabalho em andamento.
 func (a *app) chewing() bool { return a.job.state == working && a.screen == gameView }
@@ -249,10 +253,14 @@ func (a *app) view(c *ui.Context) {
 		a.sidebar(c, p, dark)
 		ui.Column(c).Grow(1).Children(func() {
 			a.topbar(c, p)
-			if a.screen == inventoryView {
+			switch a.screen {
+			case inventoryView:
 				// A tabela rola sozinha, com o cabeçalho e o rodapé parados.
 				ui.Column(c).Grow(1).Basis(0).Children(func() { a.inventory(c, p) })
-			} else {
+			case charactersView:
+				// A lista e o detalhe rolam cada um por si.
+				ui.Column(c).Grow(1).Basis(0).Children(func() { a.characters(c, p) })
+			default:
 				// A chave separa a rolagem das telas.
 				ui.Scroll(c.Key(a.screen)).Grow(1).Basis(0).Children(func() {
 					switch a.screen {
@@ -288,6 +296,9 @@ func (a *app) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.Key1) {
 		a.screen, a.byKey = saveView, true
 	}
+	if c.Shortcut(ui.Cmd, ui.Key2) && a.doc.has(save.SectionParty) {
+		a.screen, a.byKey = charactersView, true
+	}
 	if c.Shortcut(ui.Cmd, ui.Key3) && a.doc.hasInventory() {
 		a.screen, a.byKey = inventoryView, true
 	}
@@ -302,5 +313,15 @@ func (a *app) shortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY) {
 		a.redo()
+	}
+	if a.screen == charactersView {
+		switch {
+		case c.Shortcut(0, ui.KeyDown):
+			a.doc.moveHero(1)
+			a.byKey = true
+		case c.Shortcut(0, ui.KeyUp):
+			a.doc.moveHero(-1)
+			a.byKey = true
+		}
 	}
 }

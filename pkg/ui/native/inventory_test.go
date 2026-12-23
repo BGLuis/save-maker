@@ -171,8 +171,8 @@ func TestTypedQuantityIsNotLost(t *testing.T) {
 	h.Key(ui.Cmd, ui.Key3)
 	h.click("Itens")
 	h.click("Mais Éter")
-	if h.a.doc.fields[itemKey{gamedb.Items, "1"}].text != "42" || h.a.doc.draft != "777" {
-		t.Fatalf("perdeu o digitado: %q %q", h.a.doc.fields[itemKey{gamedb.Items, "1"}].text, h.a.doc.draft)
+	if h.a.doc.fields[itemKey(gamedb.Items, "1")].text != "42" || h.a.doc.draft != "777" {
+		t.Fatalf("perdeu o digitado: %q %q", h.a.doc.fields[itemKey(gamedb.Items, "1")].text, h.a.doc.draft)
 	}
 	if !bytes.Equal(read(t, path), original) {
 		t.Fatal("gravou sem pedir")

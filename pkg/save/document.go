@@ -16,6 +16,9 @@ type Stat struct {
 	Label    string `json:"label"`
 	Value    int    `json:"value"`
 	ReadOnly bool   `json:"readOnly"`
+	// Base é o valor que a classe dá no nível, ao qual um bônus se soma. Só o
+	// MV, o MZ e o VX Ace o informam, e só com o banco do jogo.
+	Base *int `json:"base,omitempty"`
 }
 
 // Actor é um personagem do save.
