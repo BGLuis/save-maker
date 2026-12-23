@@ -62,6 +62,25 @@ func TestUnpackRefusesPathsOutsideTheOutput(t *testing.T) {
 	}
 }
 
+func TestUnpackRefusesLinkedDefaultOutput(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	path := filepath.Join(root, "Data.wolf")
+	wolfArchive(t, path, map[string]string{"Game.dat": "x"})
+	link := filepath.Join(root, "Data_extraido")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skip(err) // o Windows só permite links com um privilégio
+	}
+	if _, err := Unpack(path, "", nil); err == nil {
+		t.Error("o link trazido pelo jogo foi seguido")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) > 0 {
+		t.Errorf("gravou fora do jogo: %v", entries)
+	}
+	if _, err := Unpack(path, link, nil); err != nil {
+		t.Errorf("um destino escolhido pelo usuário pode ser um link: %v", err)
+	}
+}
+
 func TestUnpackUnknown(t *testing.T) {
 	if _, err := Unpack(t.TempDir(), "", nil); !errors.Is(err, ErrUnknown) {
 		t.Errorf("got %v", err)

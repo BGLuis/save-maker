@@ -142,6 +142,11 @@ func Unpack(path, out string, progress Progress) ([]Result, error) {
 		switch {
 		case dir == "":
 			dir = strings.TrimSuffix(a, filepath.Ext(a)) + "_extraido"
+			// Um jogo pode trazer um link com esse nome, que levaria a extração para
+			// fora dele. O destino que o usuário escolhe pode ser um link.
+			if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+				return results, fmt.Errorf("o destino %s já existe e não é uma pasta", dir)
+			}
 		case len(archives) > 1:
 			dir = filepath.Join(out, strings.TrimSuffix(filepath.Base(a), filepath.Ext(a)))
 		}
