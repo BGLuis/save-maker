@@ -11,8 +11,8 @@ body:
     id: game-format
     attributes:
       label: Jogo e Formato de Save / Game & Save Format
-      description: Informe o jogo e a extensão/motor do save (ex: RPG Maker MV .rpgsave, MZ .rmmzsave, VX Ace .rvdata2, XP, 2000/2003 .lsd).
-      placeholder: Ex: RPG Maker MV (.rpgsave)
+      description: "Informe o jogo e a extensão/motor do save (ex: RPG Maker MV .rpgsave, MZ .rmmzsave, VX Ace .rvdata2, XP, 2000/2003 .lsd)."
+      placeholder: "Ex: RPG Maker MV (.rpgsave)"
     validations:
       required: true
   - type: dropdown
@@ -62,7 +62,7 @@ body:
     id: os-version
     attributes:
       label: Sistema Operacional e Versão do Save Maker / OS & Save Maker Version
-      placeholder: Ex: Ubuntu 22.04 LTS / Windows 11 - saída de save-maker version
+      placeholder: "Ex: Ubuntu 22.04 LTS / Windows 11 - saída de save-maker version"
     validations:
       required: true
   - type: checkboxes
