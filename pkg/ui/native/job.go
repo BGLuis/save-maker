@@ -3,6 +3,7 @@ package native
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/BGLuis/save-maker/pkg/assets"
@@ -103,8 +104,7 @@ func (a *app) run(step string, inPlace bool) {
 		return
 	}
 	// Um arquivo ainda em exame não pode trocar o jogo no meio do trabalho.
-	a.request++
-	a.next = nil
+	a.giveUp()
 	a.chew(resting)
 	a.job = job{queue: a.job.queue, state: working, step: step, inPlace: inPlace, id: a.job.id + 1}
 	if step == decryptStep {
@@ -155,13 +155,21 @@ func (a *app) run(step string, inPlace bool) {
 			}
 			a.job.state, a.job.done, a.job.out = finished, files, out
 			a.job.drop(step)
-			a.chew(chomping)
+			// A boca só mastiga na tela do jogo.
+			if a.screen == gameView {
+				a.chew(chomping)
+			}
 		})
 	}()
 }
 
 // openFolder mostra a pasta no gerenciador de arquivos do sistema.
 func (a *app) openFolder(path string) {
+	// A barra no fim obriga o Windows a tratar o caminho como pasta: sem ela o
+	// ShellExecute poderia rodar um "X_extraido.exe" posto ao lado de "X_extraido".
+	if !strings.HasSuffix(path, string(filepath.Separator)) {
+		path += string(filepath.Separator)
+	}
 	go func() {
 		if err := a.openPath(path); err != nil {
 			a.post(func() { a.notice = "Não consegui abrir a pasta: " + library.Printable(err.Error()) })

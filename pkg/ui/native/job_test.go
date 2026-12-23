@@ -10,6 +10,7 @@ import (
 
 	"github.com/BGLuis/save-maker/pkg/assets"
 	"github.com/BGLuis/slime-rpg/pkg/extractor/wolfrpg/dxa"
+	"github.com/egoist/mygo/ui"
 )
 
 const testKey = "d41d8cd98f00b204e9800998ecf8427e"
@@ -112,8 +113,8 @@ func TestUnpack(t *testing.T) {
 	h.click("Abrir pasta")
 	select {
 	case got := <-opened:
-		if got != out {
-			t.Errorf("abriu %q, esperava %q", got, out)
+		if want := out + string(filepath.Separator); got != want {
+			t.Errorf("abriu %q, esperava %q", got, want)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("a pasta não foi aberta")
@@ -224,9 +225,6 @@ func TestWorkIsNotInterrupted(t *testing.T) {
 	other := fakeGame(t)
 	h.click("Decifrar para outra pasta")
 	h.has("Mastigando imagens e áudios", "de 1 arquivo", "Decifrando imagens e áudios")
-	if h.HasText("Abrir outro jogo") {
-		t.Error("não dá para sair do jogo no meio do trabalho")
-	}
 	if !h.DropFiles(900, 700, other) {
 		t.Fatal("a janela não aceitou o arquivo")
 	}
@@ -234,14 +232,24 @@ func TestWorkIsNotInterrupted(t *testing.T) {
 	if h.a.info.Root != root || h.a.mouth != resting {
 		t.Errorf("o arquivo solto foi aberto: %s %d", h.a.info.Root, h.a.mouth)
 	}
+	// Sair da tela não para o trabalho, e a boca não mastiga fora dela.
+	h.click("Abrir jogo")
+	h.has("Solte um jogo aqui", "Decifrando imagens e áudios")
+	h.a.job.fresh, h.a.job.beats = true, 3
+	h.Frame()
+	if h.a.chewing() {
+		t.Error("a boca mastiga fora da tela do jogo")
+	}
 	h.finish()
 	h.Advance(time.Second)
-	h.has("Tudo decifrado", "Abrir outro jogo")
+	h.click("Resumo")
+	h.has("Tudo decifrado")
 }
 
 func TestMouthChewsOnlyOnProgress(t *testing.T) {
 	root, _ := mvGame(t)
 	h := gameScreen(t, root)
+	h.SetPreferences(ui.Preferences{})
 	h.click("Decifrar para outra pasta")
 	// Sem entregar nada do trabalho, é como se ele estivesse parado.
 	h.Advance(2 * time.Second)

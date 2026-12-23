@@ -57,8 +57,24 @@ func over(base, c ui.Color) ui.Color {
 // number escreve n com o separador de milhar do português.
 func number(n int) string {
 	s := strconv.Itoa(n)
-	for i := len(s) - 3; i > 0; i -= 3 {
+	sign := 0
+	if n < 0 {
+		sign = 1
+	}
+	for i := len(s) - 3; i > sign; i -= 3 {
 		s = s[:i] + "." + s[i:]
 	}
 	return s
 }
+
+// pill é o selo arredondado, com um ponto da cor do texto.
+func pill(c *ui.Context, label string, bg, fg ui.Color) ui.Element {
+	row := ui.Row(c).Height(22).Shrink(0).Padding(0, 8).Gap(6).Radius(11).Background(bg)
+	row.Children(func() {
+		ui.Box(c).Size(6, 6).Radius(3).Background(fg)
+		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+	})
+	return row
+}
+
+func dateTime(t time.Time) string { return t.Format("02/01/2006 · 15:04") }

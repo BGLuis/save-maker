@@ -8,25 +8,6 @@ import (
 
 const sidebarWidth, topbarHeight, statusHeight = 272, 64, 30
 
-func (a *app) sidebar(c *ui.Context, p palette, dark bool) {
-	ui.Column(c).Width(sidebarWidth).Shrink(0).Padding(20, 16, 16, 16).Gap(20).Background(p.surface).
-		BorderWidth(0, 1, 0, 0).BorderColor(p.border).Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			at := a.logoBite
-			if c.Preferences().ReduceMotion {
-				at = time.Time{}
-			}
-			ui.Box(c).Size(40, 40).Draw(func(pt *ui.Painter, r ui.Rect) { drawLogo(pt, r, p.gold, p.surface, at) })
-			ui.Column(c).Children(func() {
-				heading(c, "Mimic RPG", 16)
-				ui.Text(c, "Ferramentas para RPG").FontSize(12).TextColor(p.muted)
-			})
-		})
-		ui.Spacer(c)
-		a.themePicker(c, p, dark)
-	})
-}
-
 func swatch(c *ui.Context, t palette) {
 	ui.Row(c).Size(28, 22).Shrink(0).Radius(5).Center().Gap(2).Background(t.app).Border(1, t.borderStrong).Children(func() {
 		ui.Box(c).Size(6, 12).Radius(1).Background(t.gold)
@@ -108,38 +89,104 @@ func (a *app) themePicker(c *ui.Context, p palette, dark bool) {
 }
 
 func (a *app) topbar(c *ui.Context, p palette) {
-	ui.Row(c).Height(topbarHeight).Shrink(0).Padding(0, 20, 0, 28).Gap(16).
+	ui.Row(c).Height(topbarHeight).Shrink(0).Padding(0, 20, 0, 28).Gap(12).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
 		title := "Abrir um jogo"
-		if a.info != nil {
+		switch a.screen {
+		case gameView:
 			title = a.info.Title
+		case saveView:
+			title = "Visão geral"
 		}
-		heading(c, title, 20).SingleLine().Grow(1)
-		if a.info != nil && a.job.state != working && outlineButton(c, p, "Abrir outro jogo", iconFolder).Clicked() {
-			a.home()
+		heading(c, title, 20).SingleLine().Grow(1).Shrink(1)
+		if a.screen == saveView {
+			a.saveButtons(c, p)
 		}
 	})
 }
 
+// compactBelow é a largura da janela abaixo da qual os botões do save ficam só
+// com o ícone.
+const compactBelow = 1100
+
+// saveHold é quanto o botão de salvar mostra o visto.
+const saveHold = 1400 * time.Millisecond
+
+func (a *app) saveButtons(c *ui.Context, p palette) {
+	d := a.doc
+	width, _ := c.Size()
+	// tool é um botão do topo; sem espaço, o rótulo só existe para leitores de tela.
+	tool := func(label string, icon *ui.SVG, bg, hover, fg ui.Color, on bool) ui.Element {
+		b := button(c.Key(label), label, bg, hover).Height(36).Shrink(0).Padding(0, 12).Gap(8).Radius(8).TextColor(fg).Disabled(!on)
+		b.Children(func() {
+			ui.Icon(c, icon).FontSize(16).ContentTransition(ui.ContentTransition{})
+			if width >= compactBelow {
+				ui.Text(c, label).FontWeight(500).SingleLine()
+			}
+		})
+		return b
+	}
+	dim := func(on bool) ui.Color {
+		if on {
+			return p.text
+		}
+		return p.muted
+	}
+	dirty := d.unsaved()
+	if dirty {
+		pill(c, "Alterações não salvas", p.goldSubtle, p.goldText).
+			Transition(ui.ElementTransition{Animation: &snap, Enter: &ui.Motion{Scale: 0.8}, Exit: &ui.Motion{Scale: 0.8}})
+	}
+	if tool("Desfazer", iconUndo, p.app, p.hover, dim(d.f.CanUndo()), d.f.CanUndo()).Clicked() {
+		a.undo()
+	}
+	if tool("Refazer", iconRedo, p.app, p.hover, dim(d.f.CanRedo()), d.f.CanRedo()).Clicked() {
+		a.redo()
+	}
+	if tool("Exportar JSON", iconExport, p.raised, p.hover, p.text, true).Border(1, p.borderStrong).Clicked() {
+		a.export()
+	}
+	now := c.Now()
+	if d.justSaved {
+		d.justSaved, d.savedAt, a.logoBite = false, now, now
+	}
+	icon, saved := iconSave, false
+	if age := now.Sub(d.savedAt); !d.savedAt.IsZero() && age < saveHold {
+		icon, saved = iconCheck, true
+		c.After(saveHold - age)
+	}
+	bg, fg := p.gold, p.onGold
+	if !dirty && !saved {
+		bg, fg = p.raised, p.muted
+	}
+	if tool("Salvar", icon, bg, bg, fg, dirty).Clicked() {
+		a.saveDoc()
+	}
+}
+
 func (a *app) statusBar(c *ui.Context, p palette) {
-	dot, text := p.muted, "Com fome: solte um jogo em qualquer lugar da janela"
-	if a.info != nil {
+	dot, text, hint := p.muted, "Com fome: solte um jogo em qualquer lugar da janela", ""
+	switch {
+	case a.job.state == working:
+		dot, text = p.success, a.job.status()
+	case a.screen == gameView:
 		dot = p.success
-		switch n := a.stepsLeft(); {
-		case a.job.state == working:
-			text = a.job.status()
-		case n == 0:
+		switch n := a.stepsLeft(); n {
+		case 0:
 			text = "Jogo farejado: nada a fazer"
-		case n == 1:
+		case 1:
 			text = "Jogo farejado: 1 ferramenta recomendada"
 		default:
 			text = "Jogo farejado: " + number(n) + " ferramentas recomendadas"
 		}
+	case a.screen == saveView:
+		dot, text, hint = p.success, "Save digerido: "+a.doc.engine, "Ctrl S salvar   Ctrl Z desfazer"
 	}
 	ui.Row(c).Height(statusHeight).Shrink(0).Padding(0, 20, 0, 28).Gap(16).Background(p.surface).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
 		ui.Box(c).Size(6, 6).Radius(3).Background(dot)
-		ui.Text(c, text).FontSize(12).TextColor(p.secondary).SingleLine().Grow(1)
+		ui.Text(c, text).FontSize(12).TextColor(p.secondary).SingleLine().Grow(1).Shrink(1)
+		ui.Text(c, hint).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
 	})
 }
 
@@ -148,10 +195,19 @@ func toasts(c *ui.Context, p palette) {
 	ui.ToastViewportBase(c, func(viewport ui.Element, list []ui.Toast) {
 		viewport.Padding(0, 16, statusHeight+16, sidebarWidth+16).AlignItems(ui.Center).Gap(8)
 		for _, t := range list {
-			ui.ToastBase(c, t).Root.Padding(10, 16).Radius(8).Background(p.raised).Border(1, p.borderStrong).
+			toast := ui.ToastBase(c, t)
+			toast.Root.Row().AlignItems(ui.Center).Gap(16).Padding(8, 10, 8, 16).Radius(8).Background(p.raised).Border(1, p.borderStrong).
 				Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.25)).
 				Transition(ui.ElementTransition{Animation: &snap, Enter: &ui.Motion{Y: 12}, Exit: &ui.Motion{Y: 12}}).
-				Children(func() { ui.Text(c, t.Title) })
+				Children(func() {
+					ui.Text(c, t.Title).Padding(2, 0).Shrink(1)
+					if t.Action == "" {
+						return
+					}
+					b := toast.ActionButton().Label(t.Action+" esta ação").Padding(4, 10).Radius(6).Background(p.hover).
+						TextColor(p.goldText).Cursor(ui.CursorPointer)
+					b.Children(func() { ui.Text(c, t.Action).FontWeight(600) })
+				})
 		}
 	})
 }

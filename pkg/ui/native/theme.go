@@ -17,6 +17,7 @@ type palette struct {
 	text, secondary, muted             ui.Color
 	gold, goldText, goldSubtle, onGold ui.Color
 	success, successSubtle, danger     ui.Color
+	dangerSubtle, hp, mp               ui.Color
 }
 
 type theme struct {
@@ -36,6 +37,7 @@ func (p *palette) fields() []*ui.Color {
 		&p.app, &p.surface, &p.raised, &p.hover, &p.border, &p.borderStrong,
 		&p.text, &p.secondary, &p.muted, &p.gold, &p.goldText, &p.goldSubtle, &p.onGold,
 		&p.success, &p.successSubtle, &p.danger,
+		&p.dangerSubtle, &p.hp, &p.mp,
 	}
 }
 
@@ -43,19 +45,23 @@ var themes = []theme{
 	{"mimic", "Mimic", colors(
 		"#160b11", "#21121a", "#2e1a24", "#3d2430", "#3f2833", "#6b4757",
 		"#fbefdd", "#cbb2ae", "#a88d92", "#f0b541", "#f0b541", "#4a2f14", "#1e0f08",
-		"#7bd6a0", "#1c3528", "#ff7a6b")},
+		"#7bd6a0", "#1c3528", "#ff7a6b",
+		"#4a1a1f", "#ff6b5e", "#7c9bff")},
 	{"osso", "Osso", colors(
 		"#f6ead8", "#fff8ec", "#f3e3cc", "#e9d3b6", "#dfc9ab", "#a58a72",
 		"#2a1420", "#6b4a52", "#7a5a60", "#f0b541", "#7a4f00", "#f8dfa9", "#1e0f08",
-		"#1c6b43", "#d5ebd9", "#b3322a")},
+		"#1c6b43", "#d5ebd9", "#b3322a",
+		"#fbdad3", "#d94a3d", "#3f5fd0")},
 	{"escuro", "Clássico escuro", colors(
 		"#0b0c10", "#14161c", "#1b1e26", "#232733", "#262a35", "#353a48",
 		"#eceef3", "#9aa0ae", "#6b7180", "#e9b44c", "#e9b44c", "#e9b44c1f", "#1a1408",
-		"#3fcf8e", "#3fcf8e1f", "#f26d6d")},
+		"#3fcf8e", "#3fcf8e1f", "#f26d6d",
+		"#f26d6d1f", "#f2706b", "#6e8bff")},
 	{"claro", "Clássico claro", colors(
 		"#f4f2ee", "#ffffff", "#faf8f4", "#efece6", "#e4e0d8", "#d3cec4",
 		"#16171c", "#5b606c", "#8a8f99", "#b7801a", "#8f6413", "#b7801a1a", "#ffffff",
-		"#1e9e66", "#1e9e661a", "#d64545")},
+		"#1e9e66", "#1e9e661a", "#d64545",
+		"#d645451a", "#d94b45", "#4361e0")},
 }
 
 const followSystem = "system"

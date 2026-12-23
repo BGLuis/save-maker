@@ -41,7 +41,11 @@ func start(t *testing.T, lib *library.Library, dir string, w, h int) *harness {
 	a := newApp(lib, filepath.Join(dir, "settings.json"))
 	posts := make(chan func(), 16)
 	a.post = func(fn func()) { posts <- fn }
-	return &harness{ui.NewTester(a.view, w, h), a, posts, t}
+	window := ui.NewTester(a.view, w, h)
+	// Desenhar cada quadro das animações é caro com -race: só os testes de
+	// movimento as ligam.
+	window.SetPreferences(ui.Preferences{ReduceMotion: true})
+	return &harness{window, a, posts, t}
 }
 
 // deliver entrega à thread da janela a próxima coisa que uma goroutine mandou.
@@ -59,7 +63,7 @@ func (h *harness) deliver() {
 // finish espera o exame do arquivo ou o trabalho em andamento terminar.
 func (h *harness) finish() {
 	h.t.Helper()
-	for a := h.a; a.mouth == tasting || a.mouth == biting && a.next == nil && a.job.state != working || a.job.state == working; {
+	for a := h.a; a.mouth == tasting || a.mouth == biting && a.next == nil && a.job.state != working || a.job.state == working || a.asking; {
 		h.deliver()
 	}
 }
@@ -119,7 +123,7 @@ func TestDroppedGameReachesGameScreen(t *testing.T) {
 				}
 			}
 			h.atRest()
-			if err := h.Click("Abrir outro jogo"); err != nil {
+			if err := h.Click("Abrir jogo"); err != nil {
 				t.Fatal(err)
 			}
 			if !h.HasText("Solte um jogo aqui") {
@@ -147,22 +151,6 @@ func TestUnknownFileIsRefused(t *testing.T) {
 			h.Advance(10 * time.Second)
 			h.atRest()
 		})
-	}
-}
-
-func TestDroppedSaveLeavesLibraryAlone(t *testing.T) {
-	data, err := os.ReadFile("../../../tests/fixtures/file2.rpgsave")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	h := start(t, nil, dir, 1440, 900)
-	h.drop(write(t, filepath.Join(dir, "jogo", "save", "file2.rpgsave"), string(data)))
-	if !h.HasText(editorMissing) || !h.HasText("Solte um jogo aqui") {
-		t.Errorf("%q", h.Texts())
-	}
-	if _, err := os.Stat(filepath.Join(dir, "library.json")); !os.IsNotExist(err) || len(h.a.lib.Recent) != 0 {
-		t.Errorf("o save não abriu, então não é um recente: %v %v", err, h.a.lib.Recent)
 	}
 }
 
