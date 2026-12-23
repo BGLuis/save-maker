@@ -270,6 +270,7 @@ func TestArchiveRefusals(t *testing.T) {
 		"ZIP cortado":           {zipOf(t, two...)[:80], []string{"danificado"}},
 		"TAR cortado":           {tarOf(t, two...)[:tarBlock*5], []string{"danificado"}},
 		"save danificado":       {zipOf(t, archived{"Save01.lsd", "\x0bLcfSaveData\x64\x7f"}), []string{`"Save01.lsd"`}},
+		"save do Ren'Py":        {zipOf(t, archived{"json", `{"_save_name":""}`}, archived{"renpy_version", "Ren'Py 8"}, archived{"log", "\x80\x02}."}), []string{errRenPy.Error()}},
 		"nome com controle":     {zipOf(t, archived{"\x1b[2J.txt", "oi"}), []string{`\x1b[2J.txt`}},
 	} {
 		t.Run(name, func(t *testing.T) {

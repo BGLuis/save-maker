@@ -68,6 +68,9 @@ func openArchive(data []byte, box container, budget *int, db *gamedb.DB) (doc Do
 	if err != nil {
 		return nil, true, fmt.Errorf("%s: %w", format, err)
 	}
+	if renPy(entries) {
+		return nil, true, errRenPy
+	}
 
 	total := 0
 	for _, e := range entries {
@@ -138,6 +141,17 @@ func listed(items []string, sep string) string {
 		return strings.Join(items, sep)
 	}
 	return fmt.Sprintf("%s e mais %d", strings.Join(items[:most], sep), len(items)-most)
+}
+
+var errRenPy = errors.New("é um save do Ren'Py, que ainda não é suportado")
+
+// renPy evita abrir como save o JSON desse formato, que só guarda metadados: o
+// progresso do jogo fica em log, um pickle do Python.
+func renPy(entries []packEntry) bool {
+	has := func(name string) bool {
+		return slices.ContainsFunc(entries, func(e packEntry) bool { return e.name == name })
+	}
+	return has("renpy_version") && has("log")
 }
 
 var errTooManyEntries = fmt.Errorf("o pacote tem mais de %d arquivos; extraia o save e abra-o direto", maxEntries)
