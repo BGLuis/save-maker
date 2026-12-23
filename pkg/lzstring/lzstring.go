@@ -11,7 +11,15 @@ import (
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
 
-var errCorrupt = errors.New("lzstring: dados corrompidos")
+var (
+	errCorrupt  = errors.New("lzstring: dados corrompidos")
+	errTooLarge = errors.New("lzstring: texto descomprimido grande demais")
+)
+
+// maxUnits limita o texto descomprimido: a saída cresce com o quadrado da
+// entrada, e um arquivo pequeno poderia esgotar a memória. Saves reais têm
+// poucos milhões de caracteres.
+const maxUnits = 1 << 26
 
 var reverse = func() (t [256]int8) {
 	for i := range t {
@@ -143,7 +151,9 @@ func (r *bitReader) read(bits int) int {
 }
 
 // DecompressFromBase64 devolve o texto original em UTF-8.
-func DecompressFromBase64(in []byte) ([]byte, error) {
+func DecompressFromBase64(in []byte) ([]byte, error) { return decompress(in, maxUnits) }
+
+func decompress(in []byte, limit int) ([]byte, error) {
 	type span struct{ start, size int }
 	r := &bitReader{in: in}
 	dict := make([]span, 3, len(in)/2+4)
@@ -184,9 +194,15 @@ func DecompressFromBase64(in []byte) ([]byte, error) {
 			}
 		case code < len(dict):
 			src := dict[code]
+			if src.size > limit-len(out) {
+				return nil, errTooLarge
+			}
 			entry = span{len(out), src.size}
 			out = append(out, out[src.start:src.start+src.size]...)
 		case code == len(dict):
+			if last.size+1 > limit-len(out) {
+				return nil, errTooLarge
+			}
 			entry = span{len(out), last.size + 1}
 			out = append(out, out[last.start:last.start+last.size]...)
 			out = append(out, out[last.start])

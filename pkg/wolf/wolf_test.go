@@ -175,3 +175,22 @@ func TestEncryptedProject(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsWithoutDataAreLimited(t *testing.T) {
+	u32 := func(b []byte, values ...uint32) []byte {
+		for _, v := range values {
+			b = binary.LittleEndian.AppendUint32(b, v)
+		}
+		return b
+	}
+	dat := append(bytes.Clone(datMagic), 0x55, 'F', 'M', 0, 0)
+	r := u32(dat, 1, 0xFFFFFFFE, 0, 0, 0xFFFFFFFF)
+	if _, err := parseDatNames(r); err == nil {
+		t.Error(".dat: bilhões de linhas vazias deveriam falhar")
+	}
+	// Um tipo com um campo sem valor (0): a linha não ocupa bytes no save.
+	w := &walker{reader: reader{data: u32([]byte{0}, 1, 1, 0, 0xFFFFFFFF)}, save: &Save{}}
+	if w.database(); w.err == nil {
+		t.Error("save: bilhões de linhas vazias deveriam falhar")
+	}
+}

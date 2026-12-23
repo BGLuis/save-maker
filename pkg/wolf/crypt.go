@@ -90,9 +90,10 @@ var errTruncated = errors.New("wolf: dados truncados")
 // reader percorre dados binários; o primeiro erro fica em err e as leituras
 // seguintes devolvem zero.
 type reader struct {
-	data []byte
-	pos  int
-	err  error
+	data  []byte
+	pos   int
+	err   error
+	cells int
 }
 
 func (r *reader) take(n int) []byte {
@@ -134,6 +135,21 @@ func (r *reader) count() int { return max(0, int(int32(r.u32()))) }
 
 func (r *reader) mem2() []byte { return r.take(r.u16()) }
 func (r *reader) mem4() []byte { return r.take(int(r.u32())) }
+
+// maxCells é o que cabe em um save de 64 MiB com todos os campos usados.
+const maxCells = 1 << 24
+
+// rows lê a quantidade de linhas de uma tabela. Uma linha pode não ocupar nenhum
+// byte, então o fim dos dados não basta para conter uma contagem corrompida.
+func (r *reader) rows(fields int) int {
+	n := int(r.u32())
+	if n > (maxCells-r.cells)/max(fields, 1) {
+		r.err = errTruncated
+		return 0
+	}
+	r.cells += n * max(fields, 1)
+	return n
+}
 
 // each repete f enquanto não houver erro, para que uma contagem corrompida não
 // vire um laço de bilhões de voltas.

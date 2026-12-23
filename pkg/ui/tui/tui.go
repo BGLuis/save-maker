@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/BGLuis/save-maker/pkg/assets"
 	"github.com/BGLuis/save-maker/pkg/gamedb"
@@ -627,7 +628,7 @@ var (
 
 func (m *Model) View() string {
 	var b strings.Builder
-	b.WriteString(theme.StyleAccent.Render("Save Maker") + "  " + theme.StyleHeader.Render(m.title()) + "\n")
+	b.WriteString(theme.StyleAccent.Render("Save Maker") + "  " + theme.StyleHeader.Render(fit(m.title(), m.width-len("Save Maker  "))) + "\n")
 	if m.screen == screenEditor {
 		tabs := slices.Clone(tabNames)
 		for i, t := range tabs {
@@ -700,7 +701,7 @@ func (m *Model) help() string {
 
 func fit(s string, width int) string {
 	s = strings.Map(func(r rune) rune {
-		if r < ' ' {
+		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r

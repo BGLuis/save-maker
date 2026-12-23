@@ -274,7 +274,7 @@ func (r *reader) ivars() ([]Ivar, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Ivar, 0, n)
+	var out []Ivar
 	for range n {
 		name, err := r.symbol()
 		if err != nil {
@@ -369,7 +369,9 @@ func (r *reader) value() (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.Items = make([]any, 0, n)
+		// Sem reservar n: listas aninhadas que declaram, cada uma, o resto do
+		// arquivo multiplicariam a memória.
+		a.Items = []any{}
 		for range n {
 			v, err := r.value()
 			if err != nil {

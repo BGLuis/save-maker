@@ -43,3 +43,13 @@ func TestCorruptInput(t *testing.T) {
 		}
 	}
 }
+
+func TestOutputLimit(t *testing.T) {
+	bomb := CompressToBase64(bytes.Repeat([]byte("a"), 100_000))
+	if _, err := decompress(bomb, 100_000); err != nil {
+		t.Errorf("no limite: %v", err)
+	}
+	if _, err := decompress(bomb, 99_999); err != errTooLarge {
+		t.Errorf("acima do limite: %v", err)
+	}
+}

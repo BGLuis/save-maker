@@ -7,8 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/BGLuis/save-maker/pkg/assets"
 	"github.com/BGLuis/save-maker/pkg/library"
@@ -106,16 +108,34 @@ func Inspect(path string) (Info, error) {
 func steps(info Info) []string {
 	var out []string
 	for _, a := range info.Archives {
-		out = append(out, fmt.Sprintf("Desempacotar: save-maker unpack %q", a.Path))
+		out = append(out, fmt.Sprintf("Desempacotar: save-maker unpack %s", quote(a.Path, runtime.GOOS)))
 	}
 	if info.Encrypted > 0 {
-		out = append(out, fmt.Sprintf("Decifrar imagens e áudios: save-maker decrypt %q", info.Root))
+		out = append(out, fmt.Sprintf("Decifrar imagens e áudios: save-maker decrypt %s", quote(info.Root, runtime.GOOS)))
 	}
 	if info.Saves > 0 {
 		out = append(out, fmt.Sprintf("Editar um save de %s", info.SaveDir))
 	}
 	if info.Engine != "" && len(info.Archives) == 0 {
-		out = append(out, fmt.Sprintf("Traduzir com o Slime: slime -i %q", info.Root))
+		out = append(out, fmt.Sprintf("Traduzir com o Slime: slime -i %s", quote(info.Root, runtime.GOOS)))
 	}
 	return out
+}
+
+// quote prepara um caminho para ser colado no shell: o nome da pasta vem de quem
+// distribuiu o jogo e não pode virar comando.
+func quote(path, goos string) string {
+	unsafe := ""
+	if goos == "windows" {
+		// O cmd e o PowerShell expandem estes mesmo entre aspas duplas, e o
+		// PowerShell aceita as aspas curvas como delimitador.
+		unsafe = "$`%!\"“”„"
+	}
+	if strings.ContainsFunc(path, unicode.IsControl) || strings.ContainsAny(path, unsafe) {
+		return "<caminho>"
+	}
+	if goos == "windows" {
+		return `"` + path + `"`
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }

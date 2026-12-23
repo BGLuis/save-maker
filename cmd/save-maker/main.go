@@ -82,14 +82,19 @@ func run(args []string, out, errOut io.Writer) int {
 	} else {
 		err = runUI(args)
 	}
-	switch {
-	case err == nil:
+	if err == nil {
 		return 0
-	case errors.Is(err, errUsage):
-		fmt.Fprintln(errOut, err)
+	}
+	lines := strings.Split(err.Error(), "\n")
+	for i, l := range lines {
+		lines[i] = library.Printable(l)
+	}
+	message := strings.Join(lines, "\n")
+	if errors.Is(err, errUsage) {
+		fmt.Fprintln(errOut, message)
 		return 2
 	}
-	fmt.Fprintln(errOut, "erro:", err)
+	fmt.Fprintln(errOut, "erro:", message)
 	return 1
 }
 
@@ -176,14 +181,14 @@ func runInfo(args []string, out io.Writer) error {
 		engine = "não reconhecido"
 	}
 	fmt.Fprintf(out, "Jogo:    %s\nPasta:   %s\nMotor:   %s\nCifrados: %d (imagens e áudios)\nSaves:   %d\n",
-		info.Title, info.Root, engine, info.Encrypted, info.Saves)
+		library.Printable(info.Title), library.Printable(info.Root), engine, info.Encrypted, info.Saves)
 	for _, a := range info.Archives {
-		fmt.Fprintf(out, "Pacote:  %s (%s)\n", a.Path, a.Kind)
+		fmt.Fprintf(out, "Pacote:  %s (%s)\n", library.Printable(a.Path), a.Kind)
 	}
 	if len(info.Steps) > 0 {
 		fmt.Fprintln(out, "\nPróximos passos:")
 		for _, s := range info.Steps {
-			fmt.Fprintln(out, "  •", s)
+			fmt.Fprintln(out, "  •", library.Printable(s))
 		}
 	}
 	return nil
@@ -218,7 +223,7 @@ func runUnpack(args []string, out io.Writer) error {
 	}
 	results, err := unpack.Unpack(paths[0], *dst, progress(out))
 	for _, r := range results {
-		fmt.Fprintf(out, "%s (%s): arquivos extraídos: %d, em %s\n", filepath.Base(r.Archive), r.Kind, r.Files, r.Out)
+		fmt.Fprintf(out, "%s (%s): arquivos extraídos: %d, em %s\n", library.Printable(filepath.Base(r.Archive)), r.Kind, r.Files, library.Printable(r.Out))
 	}
 	return err
 }
@@ -265,9 +270,9 @@ func parseCrypt(name string, args []string, suffix string, out io.Writer) (crypt
 }
 
 func reportCrypt(out io.Writer, verb string, r assets.Result) {
-	fmt.Fprintf(out, "Arquivos %s: %d, em %s\n", verb, r.Files, r.Out)
+	fmt.Fprintf(out, "Arquivos %s: %d, em %s\n", verb, r.Files, library.Printable(r.Out))
 	if r.System != "" {
-		fmt.Fprintf(out, "System.json ajustado (original em %s.bak)\n", r.System)
+		fmt.Fprintf(out, "System.json ajustado (original em %s.bak)\n", library.Printable(r.System))
 	}
 }
 

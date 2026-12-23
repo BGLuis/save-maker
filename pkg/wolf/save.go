@@ -473,7 +473,7 @@ func (w *walker) database() {
 		w.each(int(fields), func() { config = append(config, w.u32()) })
 
 		var t Table
-		w.each(int(w.u32()), func() {
+		w.each(w.rows(len(config)), func() {
 			row := make(Row, len(config))
 			for i, c := range config {
 				if c > 0 && c < 2000 {

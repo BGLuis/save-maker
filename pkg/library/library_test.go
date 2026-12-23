@@ -3,7 +3,9 @@ package library
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 func touch(t *testing.T, path, body string) string {
@@ -96,5 +98,13 @@ func TestSlotsIgnoreGlobalAndOrderByNumber(t *testing.T) {
 	l.Opened(got[0].Path, "RPG Maker MV", "", "")
 	if n := l.Neighbors(); len(n) != 1 || n[0].Title != "B" {
 		t.Errorf("vizinhos: %+v", n)
+	}
+}
+
+func TestTitleHasNoTerminalEscapes(t *testing.T) {
+	root := t.TempDir()
+	touch(t, filepath.Join(root, "Game.ini"), "[Game]\nTitle=Jogo\x1b]52;c;eA==\x07\x7f\u009b1\n")
+	if got := Title(root, ""); !strings.HasPrefix(got, "Jogo") || strings.ContainsFunc(got, unicode.IsControl) {
+		t.Errorf("%q", got)
 	}
 }

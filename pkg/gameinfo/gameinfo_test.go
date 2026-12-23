@@ -52,3 +52,19 @@ func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 		t.Errorf("%+v", info)
 	}
 }
+
+func TestQuoteDoesNotLetAFolderNameRunCommands(t *testing.T) {
+	for _, c := range []struct{ goos, path, want string }{
+		{"linux", "/j/Meu Jogo", "'/j/Meu Jogo'"},
+		{"linux", "/j/$(id)", "'/j/$(id)'"},
+		{"linux", "/j/a'; id", `'/j/a'\''; id'`},
+		{"linux", "/j/a\nid", "<caminho>"},
+		{"windows", `C:\Jogos\A & B`, `"C:\Jogos\A & B"`},
+		{"windows", `C:\Jogos\$(calc)`, "<caminho>"},
+		{"windows", `C:\Jogos\a”; calc; “`, "<caminho>"},
+	} {
+		if got := quote(c.path, c.goos); got != c.want {
+			t.Errorf("%s %q: %s, esperava %s", c.goos, c.path, got, c.want)
+		}
+	}
+}

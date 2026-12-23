@@ -174,7 +174,7 @@ func parseDatNames(data []byte) ([][]string, error) {
 			}
 		})
 		var names []string
-		r.each(int(r.u32()), func() {
+		r.each(r.rows(ints+texts), func() {
 			r.skip(4 * ints)
 			name := ""
 			for i := range texts {

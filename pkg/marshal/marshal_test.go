@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -98,5 +99,20 @@ func TestCorruptInputFails(t *testing.T) {
 		if _, err := ReadAll(in); err == nil {
 			t.Errorf("%.8x deveria falhar", in)
 		}
+	}
+}
+
+func TestNestedCountsDoNotReserveMemory(t *testing.T) {
+	// Cada lista declara 65535 itens, o que cabe no resto do arquivo.
+	in := append([]byte{4, 8}, bytes.Repeat([]byte{'[', 2, 0xFF, 0xFF}, 5000)...)
+	in = append(in, make([]byte, 1<<16)...)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := ReadAll(in); err == nil {
+		t.Error("esperava erro")
+	}
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 64<<20 {
+		t.Errorf("alocou %d MiB para um arquivo de %d KiB", used>>20, len(in)>>10)
 	}
 }

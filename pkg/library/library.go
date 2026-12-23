@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BGLuis/save-maker/pkg/fsutil"
 )
@@ -120,9 +121,20 @@ func generic(name string) bool {
 	return saveStem.MatchString(name) || isSaveDir(name) || slices.Contains(names, strings.ToLower(name))
 }
 
+// Printable troca os caracteres de controle de um texto vindo do jogo, que no
+// terminal poderiam formar sequências de escape.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
+}
+
 // cleanTitle tira do título notas de tradutores e mapas de atalhos.
 func cleanTitle(raw string) string {
-	t := strings.Join(strings.Fields(raw), " ")
+	t := Printable(strings.Join(strings.Fields(raw), " "))
 	t = credits.ReplaceAllString(shortcuts.ReplaceAllString(t, ""), "")
 	if translator.MatchString(t) {
 		t = onlyVer.ReplaceAllString(strings.TrimSpace(translator.ReplaceAllString(t, "")), "")
