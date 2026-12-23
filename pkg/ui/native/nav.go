@@ -9,15 +9,15 @@ import (
 
 const markSlide = 280 * time.Millisecond
 
-// navMark é a marca do item atual. Ela é pintada pelo próprio item, por baixo do
-// texto dele, partindo de onde estava.
-type navMark struct {
+// slidingMark é a marca do item atual de uma lista ou de um segmentado. Ela é
+// pintada pelo próprio item, por baixo do texto dele, partindo de onde estava.
+type slidingMark struct {
 	item           string
-	from, to, last float32
+	from, to, last ui.Rect
 	start          time.Time
 }
 
-func (m *navMark) paint(pt *ui.Painter, r ui.Rect, item string, color ui.Color, slide bool) {
+func (m *slidingMark) paint(pt *ui.Painter, r ui.Rect, item string, color ui.Color, radius float32, slide bool) {
 	now := pt.Now()
 	if item != m.item {
 		m.from, m.start = m.last, now
@@ -26,20 +26,22 @@ func (m *navMark) paint(pt *ui.Painter, r ui.Rect, item string, color ui.Color, 
 		}
 		m.item = item
 	}
-	m.to = r.Y
+	m.to = r
 	t := float32(1)
 	if !m.start.IsZero() {
 		t = min(float32(now.Sub(m.start))/float32(markSlide), 1)
 	}
-	m.last = m.from + (m.to-m.from)*ui.EaseOut(t)
 	if t < 1 {
+		e := ui.EaseOut(t)
+		mix := func(a, b float32) float32 { return a + (b-a)*e }
+		m.last = ui.Rect{X: mix(m.from.X, r.X), Y: mix(m.from.Y, r.Y), W: mix(m.from.W, r.W), H: r.H}
 		// Translúcida enquanto passa por cima dos outros itens.
 		color = color.Alpha(0.6)
 		pt.AnimationFrame()
 	} else {
 		m.last = m.to
 	}
-	pt.Fill(ui.Rect{X: r.X, Y: m.last, W: r.W, H: r.H}, color, 8)
+	pt.Fill(m.last, color, radius)
 }
 
 func (a *app) sidebar(c *ui.Context, p palette, dark bool) {
@@ -73,6 +75,9 @@ func (a *app) sidebar(c *ui.Context, p palette, dark bool) {
 					})
 					if a.navItem(c, p, "Visão geral", iconGrid, "Ctrl 1", a.screen == saveView) {
 						a.screen = saveView
+					}
+					if a.doc.hasInventory() && a.navItem(c, p, "Inventário", iconPackage, "Ctrl 3", a.screen == inventoryView) {
+						a.screen = inventoryView
 					}
 				}
 			})
@@ -112,7 +117,7 @@ func (a *app) navItem(c *ui.Context, p palette, label string, icon *ui.SVG, keys
 	}
 	if current {
 		slide := !a.byKey && !c.Preferences().ReduceMotion
-		b.Draw(func(pt *ui.Painter, r ui.Rect) { a.mark.paint(pt, r, label, p.hover, slide) })
+		b.Draw(func(pt *ui.Painter, r ui.Rect) { a.mark.paint(pt, r, label, p.hover, 8, slide) })
 	}
 	b.Children(func() {
 		fg := p.secondary

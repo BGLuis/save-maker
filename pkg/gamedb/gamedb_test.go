@@ -32,3 +32,16 @@ func TestMissingDatabaseStillAnswers(t *testing.T) {
 		t.Errorf("exp do nível 1 = %d", got)
 	}
 }
+
+func TestCatalogDescriptionsArePlainText(t *testing.T) {
+	db := load(func(name string) []byte {
+		if name != "Items.json" {
+			return nil
+		}
+		return []byte(`[null,{"id":1,"name":"Poção","description":"Cura \\C[2]500\\C[0] HP\\I[12].\n\\{Muito\\} bom\\! \\V[3]\\G a\\\\b"},{"id":2,"name":"Éter"}]`)
+	})
+	got := db.Catalog(Items)
+	if len(got) != 2 || got[0].Description != `Cura 500 HP. Muito bom a\b` || got[1].Description != "" {
+		t.Errorf("%+v", got)
+	}
+}

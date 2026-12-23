@@ -97,9 +97,11 @@ func (a *app) topbar(c *ui.Context, p palette) {
 			title = a.info.Title
 		case saveView:
 			title = "Visão geral"
+		case inventoryView:
+			title = "Inventário"
 		}
 		heading(c, title, 20).SingleLine().Grow(1).Shrink(1)
-		if a.screen == saveView {
+		if a.editing() {
 			a.saveButtons(c, p)
 		}
 	})
@@ -179,7 +181,7 @@ func (a *app) statusBar(c *ui.Context, p palette) {
 		default:
 			text = "Jogo farejado: " + number(n) + " ferramentas recomendadas"
 		}
-	case a.screen == saveView:
+	case a.editing():
 		dot, text, hint = p.success, "Save digerido: "+a.doc.engine, "Ctrl S salvar   Ctrl Z desfazer"
 	}
 	ui.Row(c).Height(statusHeight).Shrink(0).Padding(0, 20, 0, 28).Gap(16).Background(p.surface).
@@ -191,9 +193,9 @@ func (a *app) statusBar(c *ui.Context, p palette) {
 }
 
 // toasts mostra os avisos acima da barra de status, que os do tema cobririam.
-func toasts(c *ui.Context, p palette) {
+func toasts(c *ui.Context, p palette, lift float32) {
 	ui.ToastViewportBase(c, func(viewport ui.Element, list []ui.Toast) {
-		viewport.Padding(0, 16, statusHeight+16, sidebarWidth+16).AlignItems(ui.Center).Gap(8)
+		viewport.Padding(0, 16, statusHeight+16+lift, sidebarWidth+16).AlignItems(ui.Center).Gap(8)
 		for _, t := range list {
 			toast := ui.ToastBase(c, t)
 			toast.Root.Row().AlignItems(ui.Center).Gap(16).Padding(8, 10, 8, 16).Radius(8).Background(p.raised).Border(1, p.borderStrong).

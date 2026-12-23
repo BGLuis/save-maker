@@ -38,6 +38,13 @@ type openSave struct {
 	heroes       int // personagens do save
 	party        []save.Actor
 
+	// Quantidades por categoria: agora, ao abrir, e os nomes dos itens do save.
+	owned, opened map[gamedb.Kind]map[string]int
+	itemNames     map[gamedb.Kind]map[string]string
+	descriptions  map[gamedb.Kind]map[string]string
+	fields        map[itemKey]*field // os campos de quantidade já mostrados
+	inv           inventoryState
+
 	rev     int  // muda a cada edição, desfazer e refazer
 	leaving bool // outro save está para tomar o lugar: não edite
 
@@ -53,10 +60,21 @@ func newOpenSave(f *save.File, modified time.Time) *openSave {
 		f: f, name: library.Printable(filepath.Base(f.Path)), engine: library.Printable(f.Doc.Engine()),
 		modified: modified, missing: f.Doc.Missing(), catalog: map[gamedb.Kind]int{},
 	}
+	d.descriptions = map[gamedb.Kind]map[string]string{}
+	d.itemNames = map[gamedb.Kind]map[string]string{}
+	d.fields = map[itemKey]*field{}
 	for _, kind := range gamedb.Kinds {
 		d.catalog[kind] = len(f.DB.Catalog(kind))
+		d.itemNames[kind] = map[string]string{}
+		d.descriptions[kind] = map[string]string{}
+		for _, e := range f.DB.Catalog(kind) {
+			if e.Description != "" {
+				d.descriptions[kind][strconv.Itoa(e.ID)] = library.Printable(e.Description)
+			}
+		}
 	}
 	d.read()
+	d.opened = d.owned
 	d.loaded = d.gold
 	d.draft = strconv.Itoa(d.gold)
 	return d
@@ -64,14 +82,25 @@ func newOpenSave(f *save.File, modified time.Time) *openSave {
 
 func (d *openSave) has(s save.Section) bool { return !slices.Contains(d.missing, s) }
 
-// typed informa se há no campo do ouro um valor ainda não aplicado.
-func (d *openSave) typed() bool { return d.hasGold && d.draft != strconv.Itoa(d.gold) }
+// goldTyped informa se há no campo do ouro um valor ainda não aplicado.
+func (d *openSave) goldTyped() bool { return d.hasGold && d.draft != strconv.Itoa(d.gold) }
+
+// typed informa se há, no ouro ou em alguma quantidade, um valor por aplicar.
+func (d *openSave) typed() bool {
+	for _, f := range d.fields {
+		if f.text != f.base {
+			return true
+		}
+	}
+	return d.goldTyped()
+}
 
 func (d *openSave) unsaved() bool { return d.f.Dirty() || d.typed() }
 
 func (d *openSave) read() {
 	d.gold, d.hasGold = d.f.Doc.Gold()
 	d.playtime, d.steps = d.f.Doc.Progress()
+	d.readItems()
 	d.heroes, d.party = 0, nil
 	if !d.has(save.SectionParty) {
 		return
@@ -82,11 +111,21 @@ func (d *openSave) read() {
 }
 
 func (d *openSave) changed() {
-	old := d.gold
+	old, owned, typed := d.gold, d.owned, d.goldTyped()
 	d.rev++
 	d.read()
 	d.down = d.gold < old
-	d.draft, d.problem = strconv.Itoa(d.gold), ""
+	// O que foi digitado só se perde se a edição mudou aquele mesmo valor.
+	if !typed || d.gold != old {
+		d.draft, d.problem = strconv.Itoa(d.gold), ""
+	}
+	for k, f := range d.fields {
+		if was, n := owned[k.kind][k.id], d.owned[k.kind][k.id]; n != was {
+			f.down, f.problem = n < was, ""
+			f.text = strconv.Itoa(n)
+			f.base = f.text
+		}
+	}
 }
 
 func modTime(path string) time.Time {
@@ -275,8 +314,7 @@ func (a *app) mayClose(quit func()) bool {
 // saveDoc grava o save aberto e informa se conseguiu.
 func (a *app) saveDoc() bool {
 	d := a.doc
-	if d.typed() && !a.applyGold() {
-		a.screen = saveView
+	if d.typed() && !a.applyTyped() {
 		return false
 	}
 	if err := d.f.Save(""); err != nil {
@@ -357,7 +395,7 @@ func (a *app) setGold(value int) {
 // applyGold põe no save o valor digitado e informa se conseguiu.
 func (a *app) applyGold() bool {
 	d := a.doc
-	n, err := parseGold(d.draft, formatLimit(d.engine))
+	n, err := parseAmount(d.draft, formatLimit(d.engine))
 	if err != nil {
 		d.problem = err.Error()
 		return false
@@ -365,6 +403,62 @@ func (a *app) applyGold() bool {
 	d.draft, d.problem = strconv.Itoa(n), ""
 	a.setGold(n)
 	return d.gold == n
+}
+
+// applyTyped aplica de uma vez tudo o que foi digitado, antes de gravar. Com um
+// valor inválido nada muda, e a janela vai até o campo dele.
+func (a *app) applyTyped() bool {
+	d := a.doc
+	gold := -1
+	if d.goldTyped() {
+		n, err := parseAmount(d.draft, formatLimit(d.engine))
+		if err != nil {
+			d.problem, a.screen = err.Error(), saveView
+			return false
+		}
+		gold = n
+	}
+	amounts := map[itemKey]int{}
+	for k, f := range d.fields {
+		if f.text == f.base {
+			continue
+		}
+		n, err := parseAmount(f.text, itemLimit(d.engine))
+		if err != nil {
+			f.problem = err.Error()
+			a.showItem(k)
+			return false
+		}
+		amounts[k] = n
+	}
+	err := d.f.Edit(func(doc save.Document) error {
+		if gold >= 0 {
+			if err := doc.SetGold(gold); err != nil {
+				return err
+			}
+		}
+		for k, n := range amounts {
+			if n == d.owned[k.kind][k.id] {
+				continue
+			}
+			if err := doc.SetItem(k.kind, k.id, n); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		a.notice = "Não consegui aplicar o que foi digitado: " + library.Printable(err.Error())
+		return false
+	}
+	if gold >= 0 {
+		d.draft = strconv.Itoa(gold)
+	}
+	for k, n := range amounts {
+		d.fields[k].reset(n)
+	}
+	d.changed()
+	return true
 }
 
 // contents é o que as ações rápidas podem mudar.
@@ -394,6 +488,12 @@ func (a *app) quickly(c *ui.Context, done string, action func(*save.File) error)
 		return
 	}
 	d.changed()
+	a.offerUndo(c, done)
+}
+
+// offerUndo avisa o que foi feito e oferece desfazer só isso.
+func (a *app) offerUndo(c *ui.Context, done string) {
+	d := a.doc
 	rev := d.rev
 	c.ToastAction(done, "Desfazer", func() {
 		if a.doc != d || d.rev != rev {
@@ -426,8 +526,8 @@ func maxGold(engine string) int {
 	return 0
 }
 
-// parseGold lê o campo do ouro, com ou sem os pontos de milhar.
-func parseGold(text string, limit int) (int, error) {
+// parseAmount lê um campo de ouro ou quantidade, com ou sem os pontos de milhar.
+func parseAmount(text string, limit int) (int, error) {
 	text = strings.TrimSpace(text)
 	groups := strings.Split(text, ".")
 	for i, g := range groups {

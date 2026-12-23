@@ -1,5 +1,5 @@
 // Package native é a janela do Save Maker desenhada pelo próprio MyGo, sem
-// webview. Ainda é experimental: do save, edita só o que a visão geral mostra.
+// webview. Ainda é experimental: do save, edita só o que a visão geral e o inventário mostram.
 package native
 
 import (
@@ -21,6 +21,7 @@ const (
 	startView screen = iota
 	gameView
 	saveView
+	inventoryView
 )
 
 // mouth é o que a boca faz depois de receber um arquivo.
@@ -72,7 +73,7 @@ type app struct {
 	request  uint64 // só o último pedido vale
 	menu     bool
 	byKey    bool // a última navegação veio do teclado
-	mark     navMark
+	mark     slidingMark
 	picking  bool
 }
 
@@ -150,6 +151,9 @@ func (a *app) home() {
 	a.screen = startView
 	a.chew(resting)
 }
+
+// editing informa se a tela mostra o save para editar.
+func (a *app) editing() bool { return a.screen == saveView || a.screen == inventoryView }
 
 // chewing informa se a boca na tela é a do trabalho em andamento.
 func (a *app) chewing() bool { return a.job.state == working && a.screen == gameView }
@@ -245,21 +249,30 @@ func (a *app) view(c *ui.Context) {
 		a.sidebar(c, p, dark)
 		ui.Column(c).Grow(1).Children(func() {
 			a.topbar(c, p)
-			// A chave separa a rolagem das telas.
-			ui.Scroll(c.Key(a.screen)).Grow(1).Basis(0).Children(func() {
-				switch a.screen {
-				case startView:
-					a.startScreen(c, p, over)
-				case gameView:
-					a.gameScreen(c, p, over)
-				case saveView:
-					a.overview(c, p, over)
-				}
-			})
+			if a.screen == inventoryView {
+				// A tabela rola sozinha, com o cabeçalho e o rodapé parados.
+				ui.Column(c).Grow(1).Basis(0).Children(func() { a.inventory(c, p) })
+			} else {
+				// A chave separa a rolagem das telas.
+				ui.Scroll(c.Key(a.screen)).Grow(1).Basis(0).Children(func() {
+					switch a.screen {
+					case startView:
+						a.startScreen(c, p, over)
+					case gameView:
+						a.gameScreen(c, p, over)
+					case saveView:
+						a.overview(c, p, over)
+					}
+				})
+			}
 			a.statusBar(c, p)
 		})
 	})
-	toasts(c, p)
+	lift := float32(0)
+	if a.screen == inventoryView {
+		lift = 24 + footHeight // acima dos botões do rodapé da tabela
+	}
+	toasts(c, p, lift)
 }
 
 // shortcuts atende o teclado. O campo de texto em foco fica com as teclas de
@@ -275,7 +288,10 @@ func (a *app) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.Key1) {
 		a.screen, a.byKey = saveView, true
 	}
-	if a.screen != saveView {
+	if c.Shortcut(ui.Cmd, ui.Key3) && a.doc.hasInventory() {
+		a.screen, a.byKey = inventoryView, true
+	}
+	if !a.editing() {
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyS) && a.doc.unsaved() {

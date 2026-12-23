@@ -36,7 +36,7 @@ Uso:
   save-maker <comando> [opções]
 
 Sem opções abre no terminal; fora de um terminal, abre a janela.
---native abre a janela nova, sem webview (experimental; do save, por enquanto só edita a visão geral).
+--native abre a janela nova, sem webview (experimental; do save, por enquanto edita a visão geral e o inventário).
 
 Comandos:
   info <jogo>                 Mostra motor, empacotamento, criptografia e próximos passos

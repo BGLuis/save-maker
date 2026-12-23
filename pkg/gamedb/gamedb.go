@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,8 +45,9 @@ func (k Kind) Label() string {
 
 // Entry é um registro nomeado do banco.
 type Entry struct {
-	ID   int
-	Name string
+	ID          int
+	Name        string
+	Description string // em uma linha, sem os códigos de escape
 }
 
 type class struct {
@@ -208,7 +210,7 @@ func load(read source) *DB {
 	for kind, base := range map[Kind]string{Items: "Items", Weapons: "Weapons", Armors: "Armors"} {
 		table(base, func(id int, rec record) {
 			if name := strings.TrimSpace(rec.text("name")); name != "" {
-				db.catalog[kind] = append(db.catalog[kind], Entry{id, name})
+				db.catalog[kind] = append(db.catalog[kind], Entry{id, name, plainText(rec.text("description"))})
 			}
 		})
 	}
@@ -226,6 +228,21 @@ func load(read source) *DB {
 		return nil
 	}
 	return db
+}
+
+// escapeCodes são os comandos de texto do RPG Maker e dos plugins, como \C[1],
+// \I[2] e \{. A barra dupla é uma barra.
+var escapeCodes = regexp.MustCompile(`\\(\\|[A-Za-z]+(\[[^\]]*\]|<[^>]*>)|[Gg]|[{}$.|!<>^])`)
+
+// plainText deixa uma descrição legível fora do jogo.
+func plainText(s string) string {
+	s = escapeCodes.ReplaceAllStringFunc(s, func(code string) string {
+		if code == `\\` {
+			return `\`
+		}
+		return ""
+	})
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // record dá acesso uniforme a um registro JSON ou Ruby.
