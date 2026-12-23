@@ -247,7 +247,7 @@ func (a *app) saveIndex() []searchEntry {
 			id := v.ID
 			text := strconv.Itoa(id)
 			name := cmp.Or(library.Printable(v.Name), "Variável "+paddedID(text))
-			detail := paddedID(text) + " · " + short(library.Printable(v.Value), 24)
+			detail := paddedID(text) + " · " + cmp.Or(short(library.Printable(v.Value), 24), "vazio")
 			out = append(out, entry(foundVariables, name, detail, text, func() { a.showVariable(id) }))
 		}
 	}
