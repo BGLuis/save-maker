@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -116,6 +117,35 @@ func TestVisionaireEditChangesOnlyItsBytes(t *testing.T) {
 	}
 }
 
+func TestVisionaireCountsTextsAgainAfterUndo(t *testing.T) {
+	f := mustOpen(t, copyFixture(t, vis4Sample))
+	mustSetNode(t, f, "7", "valores", "moedas")
+	for i, travel := range []func() (bool, error){f.Undo, f.Redo} {
+		if ok, err := travel(); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		if n := nodeAt(t, f, "textos dos valores"); n.Children != 2 {
+			t.Errorf("passo %d: %d textos, esperava 2", i, n.Children)
+		}
+	}
+}
+
+func TestVisionaireShowsDecimalsAsTheGameStoresThem(t *testing.T) {
+	raw := readSample(t, vis5Sample)
+	at := bytes.Index(raw, []byte{0, 0, 0x20, 0x40}) // 2.5
+	for want, v := range map[string]float32{"0.1": 0.1, "1e+06": 1e6, "3.0": 3, "NaN": float32(math.NaN()), "-Inf": float32(math.Inf(-1))} {
+		data := slices.Clone(raw)
+		binary.LittleEndian.PutUint32(data[at:], math.Float32bits(v))
+		d, err := Decode("a.dat", data, &gamedb.DB{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := nodeAt(t, &File{Doc: d}, "decimais dos valores", "escala"); n.Value != want {
+			t.Errorf("%v aparece como %q, esperava %q", v, n.Value, want)
+		}
+	}
+}
+
 func TestVisionaireRefusesWhatCannotBeEdited(t *testing.T) {
 	f := mustOpen(t, copyFixture(t, vis5Sample))
 	for _, c := range [][]string{
@@ -154,6 +184,9 @@ func TestVisionaireIsFoundByItsContent(t *testing.T) {
 	out, _ := d.Bytes()
 	if d, err = Decode("a.dat", out, &gamedb.DB{}); err != nil {
 		t.Fatal(err)
+	}
+	if d.Container() != "gzip + VIS3" {
+		t.Errorf("o save editado saiu sem a compressão: %q", d.Container())
 	}
 	if n := nodeAt(t, &File{Doc: d}, "valores", "moedas"); n.Value != "7" {
 		t.Errorf("%+v", n)

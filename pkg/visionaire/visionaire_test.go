@@ -233,11 +233,21 @@ func TestRefusesWhatDoesNotAddUp(t *testing.T) {
 		// Sem a conferência, o resto do arquivo ainda seria lido até o fim.
 		"tamanhos diferentes": slices.Concat(sized[:0x3A], u32(1), sized[0x3E:]),
 		"campo com subcampos": bytes.Replace(sized, tags(0x94, fields(0xC, 0xD)...), append(tags(0x94, fields(0xC, 0xD)...)[:10], 1, 0), 1),
-		"raiz de outro tipo":  content(append(tags(0x65), v4.schema()[4:]...), good...),
+		"raiz de outro tipo":  content(append([]byte{0x65, 0}, v4.schema()[2:]...), good...),
+		"sétimo campo que não é o decimal": content(only(conditionTags, tags(tagValues, tags(0x147, fields(append(slices.Clone(valueFields), 0x326)...)...))),
+			conditions, v5.valueTable()),
+		// Juntos, os campos dos dois registros são os de uma condição.
+		"condições com dois registros": content(only(tags(tagConditions, tags(0xC0, fields(conditionFields[:3]...)...), tags(0xC1, fields(conditionFields[3:]...)...)), valueTags),
+			conditions, values),
 	} {
 		if _, err := Parse(data); err == nil || errors.Is(err, ErrEncrypted) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// Os dados do jogo não têm marca, mesmo que tenham um campo só, como uma tabela tem
+	// um registro só.
+	if _, err := Parse(content(only(tags(0x74, fields(0x219)...), conditionTags, valueTags), conditions, values)); err != nil {
+		t.Errorf("jogo com um campo: %v", err)
 	}
 	// Sem a tabela seguinte para conferir, vale o fim do conteúdo.
 	if _, err := Parse(content(only(conditionTags, valueTags), conditions, values)); err != nil {
