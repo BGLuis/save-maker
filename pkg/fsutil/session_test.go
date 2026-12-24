@@ -54,7 +54,7 @@ func TestSessionRetryUsesTheSameCopy(t *testing.T) {
 	var s Session
 	s.Keep(opened)
 	for range 3 {
-		if _, err := s.target(path); err != nil {
+		if _, _, err := s.target(path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -184,7 +184,7 @@ func TestSessionRetryAfterAnotherProgramWrote(t *testing.T) {
 				put(t, path, c.before)
 			}
 			var s Session
-			if _, err := s.target(path); err != nil {
+			if _, _, err := s.target(path); err != nil {
 				t.Fatal(err)
 			}
 			put(t, path, "do jogo")
@@ -202,7 +202,7 @@ func TestSessionRetryWithNothingToCopy(t *testing.T) {
 	s.must(t, path, "um", path+".bak")
 	for _, change := range []func(){func() { os.Remove(path) }, func() { put(t, path, "um") }} {
 		put(t, path, "do jogo")
-		if _, err := s.target(path); err != nil {
+		if _, _, err := s.target(path); err != nil {
 			t.Fatal(err)
 		}
 		change()
@@ -215,7 +215,7 @@ func TestSessionRetryThroughALink(t *testing.T) {
 	path, short := put(t, filepath.Join(dir, "a.json"), "original"), filepath.Join(dir, "b.json")
 	link(t, os.Symlink, path, short)
 	var s Session
-	if _, err := s.target(short); err != nil {
+	if _, _, err := s.target(short); err != nil {
 		t.Fatal(err)
 	}
 	s.must(t, short, "novo", short+".bak")
@@ -248,10 +248,56 @@ func TestSessionSkipsABrokenLinkInTheNextName(t *testing.T) {
 func TestSessionRetryAfterTheCopyWasReplaced(t *testing.T) {
 	path := put(t, filepath.Join(t.TempDir(), "a.json"), "original")
 	var s Session
-	if _, err := s.target(path); err != nil {
+	if _, _, err := s.target(path); err != nil {
 		t.Fatal(err)
 	}
 	put(t, path+".bak", "do jogo")
 	s.must(t, path, "novo", path+".bak.bak")
 	holds(t, filepath.Dir(path), map[string]string{"a.json": "novo", "a.json.bak": "do jogo", "a.json.bak.bak": "original"})
+}
+
+// Quem desfaz a edição copiando o .bak de volta não ganha mais uma cópia a cada vez.
+func TestSessionReusesTheCopyOfARestoredFile(t *testing.T) {
+	path := put(t, filepath.Join(t.TempDir(), "a.json"), "original")
+	var s Session
+	for range 3 {
+		s.must(t, path, "um", path+".bak")
+		s.must(t, path, "dois", "")
+		put(t, path, "original")
+	}
+	holds(t, filepath.Dir(path), map[string]string{"a.json": "original", "a.json.bak": "original"})
+}
+
+// Lido pelo link, o save parece igual à cópia, que não existe mais.
+func TestSessionRetryAfterALinkReplacedTheCopy(t *testing.T) {
+	path := put(t, filepath.Join(t.TempDir(), "a.json"), "original")
+	var s Session
+	if _, _, err := s.target(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path + ".bak"); err != nil {
+		t.Fatal(err)
+	}
+	link(t, os.Symlink, path, path+".bak")
+	s.must(t, path, "novo", path+".bak")
+	holds(t, filepath.Dir(path), map[string]string{"a.json": "novo", "a.json.bak": "original"})
+}
+
+func TestSessionLeavesAnUnreadableFileAlone(t *testing.T) {
+	path := put(t, filepath.Join(t.TempDir(), "a.json"), "original")
+	put(t, path+".bak", "antigo")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("este usuário ou sistema lê o arquivo mesmo assim")
+	}
+	var s Session
+	if _, err := s.Write(path, []byte("novo")); err == nil {
+		t.Error("trocou um arquivo que não pôde copiar")
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, filepath.Dir(path), map[string]string{"a.json": "original", "a.json.bak": "antigo"})
 }

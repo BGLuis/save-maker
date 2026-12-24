@@ -20,7 +20,7 @@ type Session struct {
 }
 
 type target struct {
-	path, backup string
+	path, backup string            // backup é a última cópia de path
 	written      [sha256.Size]byte // o conteúdo que a sessão deixou em path
 }
 
@@ -36,21 +36,21 @@ func (s *Session) Keep(path string) {
 // Write grava data em path. Devolve o nome da cópia que guarda o conteúdo trocado,
 // vazio se nenhuma guarda: path não existia, ou o conteúdo era desta sessão.
 func (s *Session) Write(path string, data []byte) (string, error) {
-	t, err := s.target(path)
+	t, backup, err := s.target(path)
 	if err != nil {
 		return "", err
 	}
 	if err := WriteAtomic(path, data); err != nil {
 		return "", err
 	}
-	backup := t.backup
-	t.backup, t.written = "", sha256.Sum256(data)
+	t.written = sha256.Sum256(data)
 	return backup, nil
 }
 
 // target copia path, a menos que ele tenha o que a sessão gravou ou o que já está na
-// cópia de uma gravação que falhou.
-func (s *Session) target(path string) (*target, error) {
+// última cópia, e devolve o nome da cópia. Um link no lugar da cópia não serve: pode
+// apontar para o próprio path.
+func (s *Session) target(path string) (*target, string, error) {
 	i := slices.IndexFunc(s.targets, func(t target) bool { return t.path == path || stands(path, t.path) })
 	if i < 0 {
 		s.own = append(s.own, path)
@@ -60,20 +60,22 @@ func (s *Session) target(path string) (*target, error) {
 	data, err := os.ReadFile(path)
 	missing := errors.Is(err, os.ErrNotExist)
 	if err != nil && !missing {
-		return nil, err
+		return nil, "", err
 	}
 	if missing || sha256.Sum256(data) == t.written {
-		t.backup = ""
-		return t, nil
+		return t, "", nil
 	}
-	if copied, err := os.ReadFile(t.backup); err == nil && bytes.Equal(copied, data) {
-		return t, nil
+	if info, err := os.Lstat(t.backup); err == nil && info.Mode().IsRegular() {
+		if copied, err := os.ReadFile(t.backup); err == nil && bytes.Equal(copied, data) {
+			return t, t.backup, nil
+		}
 	}
-	if t.backup, err = s.backup(path, data); err != nil {
-		return nil, err
+	name, err := s.backup(path, data)
+	if err != nil {
+		return nil, "", err
 	}
-	s.own = append(s.own, t.backup)
-	return t, nil
+	t.backup, s.own = name, append(s.own, name)
+	return t, name, nil
 }
 
 // backup grava data, o conteúdo de path, em path.bak ou, se esse for da sessão, no
