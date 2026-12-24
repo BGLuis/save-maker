@@ -184,6 +184,9 @@ func TestTreeListTextAndItemDoNotMix(t *testing.T) {
 				typed := map[string]string{strings.Join(whole, "."): text, strings.Join(item, "."): "77"}
 				for _, at := range [][]string{c.first, c.last} {
 					h.pick(at...)
+					if h.HasText(clash) {
+						t.Fatalf("%s: só selecionar o outro já mostrou o aviso", c.name)
+					}
 					h.typeValue(typed[strings.Join(at, ".")])
 				}
 				h.Key(ui.Cmd, key)
@@ -222,6 +225,84 @@ func TestTreeListTextAndItemDoNotMix(t *testing.T) {
 	h.Key(ui.Cmd, ui.KeyS)
 	if got := treeDisk(t, path, whole...); got != "40:1|12:8|40:77|40:4" {
 		t.Errorf("no disco: %s", got)
+	}
+}
+
+// Desfazer ou refazer a edição do texto troca o item de cada chave: o que foi digitado
+// em um não pode ir para o outro, nem quando os dois têm o mesmo valor.
+func TestTreeItemDraftStaysOnItsItem(t *testing.T) {
+	const (
+		body  = `{"mainData":{"inventoryData":"%s"}}||{"sceneNumber":2}`
+		start = "40:2:a|12:3:b|40:2:c"
+	)
+	whole := []string{"principal", "mainData", "inventoryData"}
+	item := func(key string) []string { return []string{"principal", "mainData", "inventoryData (lista)", key} }
+	apply := func(h *harness, path []string, value string) {
+		h.pick(path...)
+		h.typeValue(value)
+		h.Key(ui.Cmd, ui.KeyEnter)
+	}
+	undo, redo := (*app).undo, (*app).redo
+	for _, c := range []struct {
+		name, applied string
+		before, after []func(*app) // em volta de digitar 77 no item 40
+		want          string
+	}{
+		{"desfazer", "12:3:b|40:2:c", nil, []func(*app){undo}, start},
+		{"refazer", "12:3:b|40:2:c", []func(*app){undo}, []func(*app){redo}, "12:3:b|40:2:c"},
+		// As chaves não mudam, mas o primeiro 40 passa a ser outro.
+		{"mesmas chaves", "40:2:c|12:3:b|40:2:a", nil, []func(*app){undo}, start},
+	} {
+		path := write(t, filepath.Join(t.TempDir(), "jogo_0.save"), fmt.Sprintf(body, start))
+		h := openTree(t, path)
+		apply(h, whole, c.applied)
+		for _, do := range c.before {
+			do(h.a)
+		}
+		h.pick(item("40")...)
+		h.typeValue("77")
+		for _, do := range c.after {
+			do(h.a)
+		}
+		h.Frame()
+		if h.a.doc.nodes.typed() {
+			t.Errorf("%s: o valor digitado ficou em outro item", c.name)
+		}
+		h.Key(ui.Cmd, ui.KeyS)
+		if got := treeDisk(t, path, whole...); got != c.want {
+			t.Errorf("%s: no disco: %s", c.name, got)
+		}
+	}
+
+	// Desfazer a edição de outro item não tira nenhum do lugar.
+	path := write(t, filepath.Join(t.TempDir(), "jogo_0.save"), fmt.Sprintf(body, start))
+	h := openTree(t, path)
+	apply(h, item("12"), "9")
+	h.pick(item("40 (2)")...)
+	h.typeValue("77")
+	h.a.undo()
+	h.Frame()
+	h.Key(ui.Cmd, ui.KeyS)
+	if got := treeDisk(t, path, whole...); got != "40:2:a|12:3:b|40:77:c" {
+		t.Errorf("item vizinho: no disco: %s", got)
+	}
+}
+
+func TestTreeOriginalOfAMovedItem(t *testing.T) {
+	path := write(t, filepath.Join(t.TempDir(), "jogo_0.save"), `{"mainData":{"inventoryData":"40:1|12:3|40:2"}}||{"sceneNumber":2}`)
+	h := openTree(t, path)
+	item := []string{"principal", "mainData", "inventoryData (lista)", "40"}
+	h.pick(item...)
+	h.typeValue("7")
+	h.Key(ui.Cmd, ui.KeyEnter)
+	h.has("Valor original")
+	h.pick("principal", "mainData", "inventoryData")
+	h.has("Valor original")
+	h.typeValue("12:3|40:2")
+	h.Key(ui.Cmd, ui.KeyEnter)
+	h.pick(item...)
+	if h.HasText("Valor original") {
+		t.Error("mostrou o valor original de outro item")
 	}
 }
 

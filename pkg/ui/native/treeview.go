@@ -439,7 +439,11 @@ func (a *app) inspector(c *ui.Context, p palette) {
 			}
 			line("Tipo", typeName(n), p.goldText)
 			if len(path) > 0 && !container(n) {
-				if was, ok := t.originalOf(path); ok {
+				shape := ""
+				if draft != nil {
+					shape = draft.shape
+				}
+				if was, ok := t.originalOf(path, shape); ok {
 					line("Valor original", shownText(was, 200), p.text)
 				}
 			}

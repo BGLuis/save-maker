@@ -39,6 +39,7 @@ type treeState struct {
 	original                      *pristine
 	originalParent                string
 	originalNodes                 []save.Node
+	originalShape                 string
 	originalWatched               bool
 }
 
@@ -59,7 +60,7 @@ type treeRow struct {
 // nodeDraft é o que foi digitado num nó. text diferente de base está por aplicar.
 type nodeDraft struct {
 	path                []string
-	list                string // id do texto que guarda este item de lista, ou vazio
+	list, shape         string // de um item de lista: id do texto que o guarda e a forma da lista
 	text, base, problem string
 
 	checked    string
@@ -261,12 +262,21 @@ func (t *treeState) draftOf(d *openSave, path []string, n save.Node) *nodeDraft 
 	e := t.drafts[id]
 	if e == nil {
 		e = &nodeDraft{path: path, text: n.Value, base: n.Value}
-		if tree, ok := d.f.Doc.(save.ListTree); ok {
-			e.list = pathID(tree.ListText(path))
-		}
+		e.list, e.shape = listOf(d.f.Doc, path)
 		t.drafts[id] = e
 	}
 	return e
+}
+
+// listOf devolve o id do texto que guarda o item em path e a forma da lista dele, ou
+// vazio se path não for um item.
+func listOf(doc save.Document, path []string) (list, shape string) {
+	tree, ok := doc.(save.ListTree)
+	if !ok {
+		return "", ""
+	}
+	text, shape := tree.ListText(path)
+	return pathID(text), shape
 }
 
 // clashes informa se o texto inteiro de uma lista e um item dela foram mudados juntos.
@@ -366,6 +376,11 @@ func (t *treeState) sync(d *openSave) {
 		n, ok := t.node(d, e.path)
 		if e.text == e.base || !ok || !editable(n) || n.Value != e.base {
 			delete(t.drafts, id)
+			continue
+		}
+		// Desfazer ou refazer a edição do texto põe outro item na mesma chave.
+		if _, shape := listOf(d.f.Doc, e.path); shape != e.shape {
+			delete(t.drafts, id)
 		}
 	}
 }
@@ -412,8 +427,9 @@ func (t *treeState) fetchOriginal(d *openSave) {
 	}()
 }
 
-// originalOf é o valor do nó ao abrir o save; false se não se sabe.
-func (t *treeState) originalOf(path []string) (string, bool) {
+// originalOf é o valor do nó ao abrir o save; false se não se sabe. shape é a forma atual
+// da lista, se o nó for um item: com outra, a chave era de outro item.
+func (t *treeState) originalOf(path []string, shape string) (string, bool) {
 	select {
 	case <-t.original.ready:
 	default:
@@ -430,9 +446,10 @@ func (t *treeState) originalOf(path []string) (string, bool) {
 			return "", false
 		}
 		t.originalParent, t.originalNodes = id, nodes
+		_, t.originalShape = listOf(t.original.doc, path)
 	}
 	i := childIndex(t.originalNodes, path[len(path)-1])
-	if i < 0 || container(t.originalNodes[i]) {
+	if i < 0 || container(t.originalNodes[i]) || shape != t.originalShape {
 		return "", false
 	}
 	return t.originalNodes[i].Value, true

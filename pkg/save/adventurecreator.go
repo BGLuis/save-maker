@@ -70,8 +70,9 @@ type acContent interface {
 type ListTree interface {
 	Tree
 	// ListText devolve o caminho do texto que guarda o item em path, ou nil se path não
-	// for um item.
-	ListText(path []string) []string
+	// for um item. shape é esse texto sem os valores: enquanto ele não muda, cada chave
+	// é do mesmo item.
+	ListText(path []string) (text []string, shape string)
 }
 
 // acFormat é um dos formatos em que o jogo serializa as partes.
@@ -405,19 +406,26 @@ func findNode(nodes []Node, key string) (Node, bool) {
 }
 
 // ListText implementa ListTree.
-func (d *acDoc) ListText(path []string) []string {
+func (d *acDoc) ListText(path []string) (text []string, shape string) {
 	if len(path) < 2 {
-		return nil
+		return nil, ""
 	}
 	p, inner, err := d.locate(path)
 	if err != nil || len(inner) < 2 {
-		return nil
+		return nil, ""
 	}
-	source, _, ok := p.list(inner[:len(inner)-1])
+	source, entries, ok := p.list(inner[:len(inner)-1])
 	if !ok {
-		return nil
+		return nil, ""
 	}
-	return append(slices.Clone(path[:len(path)-2]), source.Key)
+	var rest strings.Builder
+	pos := 0
+	for _, e := range entries {
+		rest.WriteString(source.Value[pos:e.start])
+		pos = e.start + len(e.value)
+	}
+	rest.WriteString(source.Value[pos:])
+	return append(slices.Clone(path[:len(path)-2]), source.Key), rest.String()
 }
 
 // withoutLists é o mesmo save sem as listas, que repetem na árvore o texto ao lado.

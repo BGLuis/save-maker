@@ -285,6 +285,25 @@ func TestACKeepsOddChunksOfAList(t *testing.T) {
 	}
 }
 
+func TestACListText(t *testing.T) {
+	f := decodeAC(t, "a.save", acJSONTwo)
+	inventory := "principal/playerData/0/inventoryData"
+	for path, want := range map[string][2]string{
+		inventory + " (lista)/40 (2)":          {inventory, "40::#:#:#|12::#:#:#|40::#:#:#"},
+		"cenas/0/localVariablesData (lista)/0": {"cenas/0/localVariablesData", "0:"},
+		inventory:                              {}, inventory + " (lista)": {}, "principal/mainData/timeScale": {},
+		"principal": {}, "cenas": {}, "cenas/0": {}, "cenas/0/sceneName": {}, "cenas/9/x": {}, "outra/x": {},
+	} {
+		text, shape := f.Doc.(ListTree).ListText(strings.Split(path, "/"))
+		if strings.Join(text, "/") != want[0] || shape != want[1] {
+			t.Errorf("%s: %q %q", path, text, shape)
+		}
+	}
+	if text, _ := f.Doc.(ListTree).ListText(nil); text != nil {
+		t.Errorf("raiz: %q", text)
+	}
+}
+
 // Um "||" entre aspas faz parte do valor, e não separa nada.
 func TestACSeparatorInsideJSONText(t *testing.T) {
 	main := strings.Replace(acJSONMain, "Mira", `a||{\"b\"|ROOMDELIMITER|\\`, 1)
