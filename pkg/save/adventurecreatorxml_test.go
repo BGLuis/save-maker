@@ -301,7 +301,7 @@ func TestACXMLLeavesOtherFilesAlone(t *testing.T) {
 		"<ArrayOfSingleLevelData/>||<ArrayOfSingleLevelData/>", "XML", "XML abc", "<!DOCTYPE html><html></html>",
 		"<SaveData><a></SaveData>||<ArrayOfSingleLevelData/>", "XML<x/>", "XML<x/>||{}", "XML<x", "XML<!DOCTYPE x><x/>", "XML<?xml encoding='utf-16'?><x/>", "XML<a>\n[a]\nb=1\n",
 	} {
-		for ext, want := range map[string]error{".dat": errNotJSON, ".ini": errNotINI, ".sav": wolf.ErrNotSave, ".es3": errES3Encrypted} {
+		for ext, want := range map[string]error{".dat": errNotJSON, ".ini": errNotINI, ".sav": wolf.ErrNotSave, ".es3": errES3Unreadable} {
 			if _, err := Decode("a"+ext, []byte(text), &gamedb.DB{}); err != want {
 				t.Errorf("%q em %s: %v", text, ext, err)
 			}

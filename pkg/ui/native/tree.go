@@ -416,13 +416,13 @@ func (t *treeState) fetchOriginal(d *openSave) {
 	if modTime(d.f.Path).Equal(d.modified) {
 		data, _ = os.ReadFile(d.f.Path)
 	}
-	name := filepath.Base(d.f.Path)
+	f, name := d.f, filepath.Base(d.f.Path)
 	go func() {
 		defer close(o.ready)
 		if data == nil {
 			return
 		}
-		if doc, err := save.Decode(name, data, nil); err == nil {
+		if doc, err := f.Reread(name, data, nil); err == nil {
 			o.doc = doc
 		}
 	}()

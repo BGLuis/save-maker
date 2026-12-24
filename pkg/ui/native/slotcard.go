@@ -105,13 +105,13 @@ func (a *app) slotCard(c *ui.Context, p palette, s library.Slot, label string) {
 		switch {
 		case data == nil:
 		case data.failed:
-			time, names = "—", "Não consegui ler"
+			time, names = "—", data.failure()
 		default:
 			time, names, gold = data.time(), data.names(), data.money()
 		}
 		ui.Text(c, time).Font(mono).FontSize(20).SingleLine()
 		color := p.text
-		if data != nil && data.failed {
+		if data != nil && data.failed && !data.locked {
 			color = p.danger
 		}
 		ui.Text(c, names).FontSize(12).TextColor(color).SingleLine()

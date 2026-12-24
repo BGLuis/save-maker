@@ -532,7 +532,7 @@ func TestBackupKeepsVersionBeforeTheSession(t *testing.T) {
 	path := copyFixture(t, fixtures+"sample.rmmzsave")
 	original, _ := os.ReadFile(path)
 	f := mustOpen(t, path)
-	for _, g := range []int{10, 20} {
+	for _, g := range []int{10, 20, 30} {
 		mustEdit(t, f, func(d Document) error { return d.SetGold(g) })
 		if err := f.Save(""); err != nil {
 			t.Fatal(err)
@@ -542,9 +542,23 @@ func TestBackupKeepsVersionBeforeTheSession(t *testing.T) {
 	if err != nil || !bytes.Equal(backup, original) {
 		t.Error("o segundo salvamento sobrescreveu o backup do original")
 	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*.tmp")); len(left) > 0 {
-		t.Errorf("sobraram temporários: %v", left)
+	// Nem temporários nem uma cópia por gravação.
+	if left := fileNames(t, filepath.Dir(path)); !slices.Equal(left, []string{"sample.rmmzsave", "sample.rmmzsave.bak"}) {
+		t.Errorf("ficaram na pasta: %v", left)
 	}
+}
+
+func fileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
 }
 
 func TestInventoryMergesGameDatabase(t *testing.T) {

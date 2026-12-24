@@ -69,3 +69,77 @@ func TestInterfaceChoice(t *testing.T) {
 		}
 	}
 }
+
+func TestExportReadsThePasswordFromTheEnvironment(t *testing.T) {
+	const locked, password = "../../pkg/save/testdata/easysave-senha.es3", "teste-çã-7f3a" // inventada
+	js := filepath.Join(t.TempDir(), "a.json")
+	refused := func(when, want string) {
+		t.Helper()
+		code, out := exec(t, "export", locked, js)
+		if code != 1 || !strings.Contains(out, want) || strings.Contains(out, os.Getenv(passwordEnv)) && os.Getenv(passwordEnv) != "" {
+			t.Errorf("%s: %d %s", when, code, out)
+		}
+		if _, err := os.Stat(js); err == nil {
+			t.Errorf("%s: gravou o JSON", when)
+		}
+	}
+	t.Setenv(passwordEnv, "")
+	refused("sem senha nem terminal", passwordEnv)
+	t.Setenv(passwordEnv, "não é esta")
+	refused("senha errada", "a senha está errada")
+
+	t.Setenv(passwordEnv, password)
+	code, out := exec(t, "export", locked, js)
+	if code != 0 {
+		t.Fatal(out)
+	}
+	data, err := os.ReadFile(js)
+	if err != nil || !bytes.Contains(data, []byte("playerName")) {
+		t.Errorf("JSON exportado: %v %s", err, data)
+	}
+	if bytes.Contains(data, []byte(password)) || strings.Contains(out, password) {
+		t.Error("a senha aparece no JSON ou na saída")
+	}
+
+	dst := filepath.Join(t.TempDir(), "SaveFile.es3")
+	if code, out := exec(t, "import", js, dst); code != 1 || !strings.Contains(out, "senha") {
+		t.Errorf("import sem cifra: %d %s", code, out)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		t.Error("import gravou um save sem cifra")
+	}
+}
+
+// Um JSON sem cifra não pode tomar, sem aviso, o lugar de um save com senha.
+func TestImportKeepsALockedSave(t *testing.T) {
+	js, dst := filepath.Join(t.TempDir(), "a.json"), filepath.Join(t.TempDir(), "SaveFile.es3")
+	locked, err := os.ReadFile("../../pkg/save/testdata/easysave-senha.es3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(dst, locked, 0o644)
+	if code, out := exec(t, "export", "../../pkg/save/testdata/easysave.es3", js); code != 0 {
+		t.Fatal(out)
+	}
+	if code, out := exec(t, "import", js, dst); code != 1 || !strings.Contains(out, "tem senha") {
+		t.Errorf("%d %s", code, out)
+	}
+	if got, _ := os.ReadFile(dst); !bytes.Equal(got, locked) {
+		t.Error("o save com senha foi trocado")
+	}
+}
+
+// O backup do destino não pode passar por cima do próprio arquivo importado.
+func TestImportKeepsItsSource(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "a.json")
+	os.WriteFile(dst+".bak", []byte(`{"gold": 250}`), 0o644)
+	os.WriteFile(dst, []byte(`{"gold": 1}`), 0o644)
+	if code, out := exec(t, "import", dst+".bak", dst, "--compression", "none"); code != 0 {
+		t.Fatal(out)
+	}
+	for path, want := range map[string]string{dst: `{"gold":250}`, dst + ".bak": `{"gold": 250}`, dst + ".bak.bak": `{"gold": 1}`} {
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Errorf("%s: %s", filepath.Base(path), got)
+		}
+	}
+}

@@ -86,6 +86,7 @@ type app struct {
 	mark     slidingMark
 	picking  bool
 	search   searchState
+	locked   lockedSave
 
 	seen     screen // a tela do quadro anterior
 	reading  int    // leituras em andamento
@@ -332,6 +333,7 @@ func (a *app) view(c *ui.Context) {
 		})
 	})
 	a.searchPalette(c, p)
+	a.passwordDialog(c, p)
 	lift := float32(0)
 	if a.screen == inventoryView {
 		lift = 24 + footHeight // acima dos botões do rodapé da tabela

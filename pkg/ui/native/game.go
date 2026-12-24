@@ -77,8 +77,8 @@ func (a *app) stepCard(c *ui.Context, p palette) {
 			title, after = "Tudo cifrado", "Só os cifrados estão lá: copie-os sobre o jogo para usar. O jogo não mudou."
 		case importStep:
 			title, after, folder = "Save importado", "", filepath.Dir(j.out)
-			if j.kept {
-				after = "O anterior ficou na cópia .bak."
+			if j.kept != "" {
+				after = "O anterior ficou na cópia " + j.kept + "."
 			}
 		}
 		cardTitle(c, p, iconCheck, title)
