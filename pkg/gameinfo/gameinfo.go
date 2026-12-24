@@ -55,6 +55,7 @@ var engines = []struct {
 	}},
 	{engineUnreal, []string{"*.uproject", unrealTree}},
 	{enginePGMMV, []string{pgmmvData}},
+	{engineSGB, []string{"*.sgbpack"}},
 }
 
 const (
@@ -62,13 +63,14 @@ const (
 	engineGameMaker = "GameMaker"
 	engineUnreal    = "Unreal Engine"
 	enginePGMMV     = "Pixel Game Maker MV"
+	engineSGB       = "Smile Game Builder"
 	godotPack       = "*.pck com a marca do Godot"
 	unrealTree      = "pastas da Unreal"
 	pgmmvData       = "dados do Pixel Game Maker MV"
 )
 
 // notInSlime são os motores que o Slime não lê; o vazio é o não reconhecido.
-var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal, enginePGMMV}
+var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal, enginePGMMV, engineSGB}
 
 // isGodotPack confere a marca do arquivo: o Wwise, usado em jogos de outros
 // motores, também grava os sons em .pck.

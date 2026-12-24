@@ -117,6 +117,27 @@ func TestInspectPixelGameMakerMV(t *testing.T) {
 	}
 }
 
+func TestInspectSmileGameBuilder(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"Data.SGBPACK", "savedata/Save_00.sgs"} {
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+	}
+	info, err := Inspect(root)
+	if err != nil || info.Engine != "Smile Game Builder" || info.Saves != 1 {
+		t.Errorf("%q com %d saves (%v)", info.Engine, info.Saves, err)
+	}
+	if len(info.Steps) != 1 {
+		t.Errorf("o Slime não traduz jogos do Smile Game Builder: %v", info.Steps)
+	}
+	// O Bakin também grava .sgs, então o save sozinho não identifica o motor.
+	os.Remove(filepath.Join(root, "Data.SGBPACK"))
+	if info, err := Inspect(root); err != nil || info.Engine != "" {
+		t.Errorf("só o save: %q (%v)", info.Engine, err)
+	}
+}
+
 func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"www/js/rpg_core.js", "www/save/file1.rpgsave", "www/img/a.rpgmvp"} {

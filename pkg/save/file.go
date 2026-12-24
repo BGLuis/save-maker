@@ -15,11 +15,12 @@ import (
 	"github.com/BGLuis/save-maker/pkg/gvas"
 	"github.com/BGLuis/save-maker/pkg/nrbf"
 	"github.com/BGLuis/save-maker/pkg/ojson"
+	"github.com/BGLuis/save-maker/pkg/sgb"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 )
 
 // Extensions são as extensões de save reconhecidas.
-var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg", ".ini"}
+var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".sgs", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg", ".ini"}
 
 const maxUndo = 30
 
@@ -138,6 +139,8 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		return nil, errPGMMVEncrypted
 	case err == errNotJSON && gvas.Wrapped(data):
 		return nil, gvas.ErrWrapped
+	case err == errNotJSON && ext == ".sgs":
+		return openSGB(data, bare)
 	case err == errNotJSON && ext == ".sav":
 		return nil, wolf.ErrNotSave
 	case err == errNotJSON && ext == ".es3":
@@ -155,7 +158,7 @@ var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, 
 var rubyHeader = []byte{4, 8}
 
 func signed(data []byte) bool {
-	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data)
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data) || sgb.HasHeader(data)
 }
 
 func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
@@ -164,6 +167,9 @@ func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document
 	}
 	if gvas.HasHeader(data) {
 		return openGVAS(data, box)
+	}
+	if sgb.HasHeader(data) {
+		return openSGB(data, box)
 	}
 	if bytes.HasPrefix(data, lsdHeader) || ext == ".lsd" {
 		return openLSD(data, box, db)
