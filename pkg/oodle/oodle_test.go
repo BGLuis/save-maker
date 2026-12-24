@@ -246,6 +246,7 @@ func TestLayoutBeyondTheFirstHalf(t *testing.T) {
 	w = newChunk(want, false)
 	w.farMatch(len(w.want)-5, 28)
 	w.farMatch(9_000_000, 40)
+	w.farMatch(0xC00000+len(w.want)-w.start, 40) // a menor que usa o quarto byte
 	w.literal(noise(13, 10))
 	stream = append(stream, block(w.bytes())...)
 	if out, err := Decode(stream, len(w.want)); err != nil || !bytes.Equal(out, w.want) {
@@ -357,15 +358,18 @@ func TestDamagedStreams(t *testing.T) {
 			t.Errorf("%s: aceitou um byte a mais", name)
 		}
 	}
-	unknown := map[string][]byte{
-		"Kraken":            {0x8C, 6, 0, 0, 0, 1},
-		"soma do bloco":     {0x8C, 0x8A, 0, 0, 0, 1},
-		"vetor do tipo 1":   block([]byte{0x10, 0, 0x0C, 0, 1, 0}),
-		"tabela de códigos": block([]byte{0x20, 0, 0x0C, 0, 1, 0}),
-	}
-	for name, stream := range unknown {
-		if _, err := Decode(stream, 8); err == nil || !strings.Contains(err.Error(), "não é suportada") {
-			t.Errorf("%s: %v", name, err)
+	for _, c := range []struct {
+		want   string
+		stream []byte
+	}{
+		{"fluxo do tipo 6", []byte{0x8C, 6, 0, 0, 0, 1}},
+		{"fluxo do tipo 7", append([]byte{0xCC, 7}, noise(1, 8)...)},
+		{"opções do bloco", []byte{0x8C, 0x80 | bytewise, 0, 0, 0, 1}}, // com soma de verificação
+		{"tipo de vetor", block([]byte{0x10, 0, 0x0C, 0, 1, 0})},
+		{"tabela de códigos", block([]byte{0x20, 0, 0x0C, 0, 1, 0})},
+	} {
+		if _, err := Decode(c.stream, 8); err == nil || !strings.HasSuffix(err.Error(), "não é suportada: "+c.want) {
+			t.Errorf("esperava %q: %v", c.want, err)
 		}
 	}
 }
@@ -377,7 +381,8 @@ func change(data []byte, at int, b byte) []byte {
 
 // packed monta um vetor comprimido de size bytes.
 func packed(kind, size int, data ...byte) []byte {
-	return append(be(5, kind<<36|(size-1)<<18|len(data)), data...)
+	header := binary.BigEndian.AppendUint64(nil, uint64(kind)<<36|uint64(size-1)<<18|uint64(len(data)))
+	return append(header[3:], data...)
 }
 
 func bitString(bits string) (out []byte) {
@@ -444,6 +449,8 @@ func TestHostileStreams(t *testing.T) {
 		{"divisão dos comandos além do fim", halfSize + 8 - chunkSize, halves(1), false},
 		{"distâncias em dois vetores", 8, split([]byte{0}, []byte{9}), true},
 		{"distâncias em dois vetores diferentes", 8, split([]byte{0}, nil), false},
+		{"distâncias com bytes baixos a mais", 8, split([]byte{0}, []byte{9, 9}), false},
+		{"uma metade exata não tem divisão", halfSize - chunkSize, block(matches(noise(1, 8), packed(3, halfSize-8, 7), none, noOffsets)), true},
 		{"distância curta que não veio", 8, tail(none, storedArray([]byte{8 << 3}), noOffsets), false},
 		{"distância longa que não veio", 8, tail(none, storedArray([]byte{8 - 5}), noOffsets), false},
 		{"distâncias longas contadas a mais", 12, tail(twelve, none, le(2, 0), le(3, 5<<12)), false},
