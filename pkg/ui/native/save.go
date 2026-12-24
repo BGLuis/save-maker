@@ -563,7 +563,7 @@ func (a *app) offerUndo(c *ui.Context, done string) {
 
 // formatLimit é o maior ouro que o formato grava sem perder dígitos.
 func formatLimit(engine string) int {
-	if strings.HasSuffix(engine, "MV") || strings.HasSuffix(engine, "MZ") || engine == "JSON genérico" {
+	if isJSON(engine) {
 		return int(min(int64(1)<<53-1, int64(math.MaxInt)))
 	}
 	// LCF, Wolf e Easy Save gravam 32 bits.

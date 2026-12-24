@@ -1,6 +1,7 @@
 package save
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,6 +88,7 @@ func TestPixelCrushersEditsOnlyTheChosenValue(t *testing.T) {
 		{"m_list.BuildInfo.data", "0.0.1", `0.0.0`, `0.0.1`},
 		{"m_list.DialogueSystemSaver.data", `Variable={Alert="", Gold=99, HasMap=true}; Item={Quest1={State="active"}};`, `Gold=10`, `Gold=99`},
 		{"m_version", "2", `"m_version":1`, `"m_version":2`},
+		{"m_list.Inventory.data.gold", "18446744073709551615", `{\"gold\":250`, `{\"gold\":18446744073709551615`},
 	} {
 		if strings.Count(string(raw), c.old) != 1 {
 			t.Fatalf("%s: %s não aparece uma só vez na amostra", c.path, c.old)
@@ -221,6 +223,9 @@ func TestPixelCrushersNearMissesStayAsBefore(t *testing.T) {
 		"sem versão":            {"a.dat", `{"m_sceneName":"",` + list + `}`, "JSON genérico"},
 		"sem cena":              {"a.dat", `{"m_version":1,` + list + `}`, "JSON genérico"},
 		"sem lista":             {"a.dat", `{"m_version":1,"m_sceneName":""}`, "JSON genérico"},
+		"versão em texto":       {"a.dat", `{"m_version":"1.2.3","m_sceneName":"",` + list + `}`, "JSON genérico"},
+		"versão nula":           {"a.dat", `{"m_version":null,"m_sceneName":"",` + list + `}`, "JSON genérico"},
+		"cena em número":        {"a.dat", `{"m_version":1,"m_sceneName":2,` + list + `}`, "JSON genérico"},
 		"lista em objeto":       {"a.dat", `{"m_version":1,"m_sceneName":"","m_list":{}}`, "JSON genérico"},
 		"registro sem chave":    {"a.dat", `{"m_version":1,"m_sceneName":"","m_list":[{"data":"{}"}]}`, "JSON genérico"},
 		"registro em número":    {"a.dat", `{"m_version":1,"m_sceneName":"","m_list":[1]}`, "JSON genérico"},
@@ -233,6 +238,48 @@ func TestPixelCrushersNearMissesStayAsBefore(t *testing.T) {
 		if err != nil || d.Engine() != c.engine {
 			t.Errorf("%s: %v (%v), esperava %s", name, d, err, c.engine)
 		}
+	}
+}
+
+// A regra dos inteiros vem dos registros. O que mais houver no arquivo continua editável
+// como antes, e a árvore aceita o mesmo que as outras telas.
+func TestPixelCrushersKeepsOtherFieldsAsGenericJSON(t *testing.T) {
+	d := pixelCrushers(t, `{"m_version":1,"m_sceneName":"","gold":5,"variables":[0,3],"m_list":[{"key":"A","sceneIndex":"x1","data":"{}"}]}`)
+	for _, c := range []struct{ path, value string }{
+		{"variables.1", "2.5"}, {"gold", "1.5"}, {"m_list.A.sceneIndex", "x2"},
+	} {
+		path := strings.Split(c.path, ".")
+		if err := errors.Join(d.CheckNode(path, c.value), d.SetNode(path, c.value)); err != nil {
+			t.Errorf("%s: %v", c.path, err)
+		}
+	}
+	if err := d.SetVariable(1, "3.5"); err != nil {
+		t.Error(err)
+	}
+	want := `{"m_version":1,"m_sceneName":"","gold":1.5,"variables":[0,3.5],"m_list":[{"key":"A","sceneIndex":"x2","data":"{}"}]}`
+	if out, _ := d.Bytes(); string(out) != want {
+		t.Errorf("got  %s\nwant %s", out, want)
+	}
+}
+
+// Uma edição muda o data que estava aberto na memória: depois de desfazer, ele não pode
+// reaparecer na árvore nem voltar ao arquivo com a edição seguinte.
+func TestPixelCrushersForgetsTheUndoneValue(t *testing.T) {
+	raw, err := os.ReadFile(pixelCrushersSample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := mustOpen(t, pixelCrushersSample)
+	mustSetNode(t, f, "9999", "m_list", "Inventory", "data", "gold")
+	if ok, err := f.Undo(); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if n := nodeAt(t, f, "m_list", "Inventory", "data", "gold"); n.Value != "250" {
+		t.Errorf("a árvore ainda mostra %s", n.Value)
+	}
+	mustSetNode(t, f, "2.5", "m_list", "Inventory", "data", "speed")
+	if out, _ := f.Doc.Bytes(); string(out) != strings.Replace(string(raw), `\"speed\":1.0`, `\"speed\":2.5`, 1) {
+		t.Errorf("o valor desfeito voltou:\n%s", out)
 	}
 }
 

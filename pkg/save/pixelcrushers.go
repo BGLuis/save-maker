@@ -33,8 +33,8 @@ type pixelCrushersDoc struct {
 }
 
 func isPixelCrushers(root *ojson.Object) bool {
-	_, version := root.Get("m_version")
-	_, scene := root.Get("m_sceneName")
+	_, version := field(root, "m_version").(ojson.Number)
+	_, scene := field(root, "m_sceneName").(string)
 	list, ok := field(root, "m_list").(*ojson.Array)
 	if !version || !scene || !ok {
 		return false
@@ -161,15 +161,16 @@ func (d *pixelCrushersDoc) setNode(path []string, value string, write bool) erro
 	if record != nil && len(path) == 3 && path[2] == "key" {
 		return errRecordKey
 	}
-	n, isNumber := current.(ojson.Number)
-	switch {
-	case len(path) == 1 && path[0] == "m_version", record != nil && len(path) == 3 && path[2] == "sceneIndex":
-		value, err = pgmmvNumber(value, false)
-	case isNumber:
-		value, err = unityNumber(value, isDecimal(string(n)))
-	}
-	if err != nil {
-		return err
+	if n, ok := current.(ojson.Number); ok {
+		switch {
+		case len(path) == 1 && path[0] == "m_version", record != nil && len(path) == 3 && path[2] == "sceneIndex":
+			value, err = pgmmvNumber(value, false)
+		case record != nil:
+			value, err = unityNumber(value, isDecimal(string(n)))
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if err := doc.setNode(path, value, write); err != nil || !write || record == nil {
 		return err
