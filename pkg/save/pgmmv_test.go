@@ -3,6 +3,7 @@ package save
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,8 +23,8 @@ func TestPGMMVShowsProjectListsByID(t *testing.T) {
 		t.Errorf("switches: %+v", got)
 	}
 	want := []Variable{
-		{ID: 2010, Name: "Vidas", Value: "3"}, {ID: 6, Name: "No. of Players", Value: "1", Fixed: true},
-		{ID: 2008, Name: "Dinheiro", Value: "0.5"}, {ID: 2051, Name: "Variável #2051", Value: "-1"},
+		{ID: 6, Name: "No. of Players", Value: "1", Fixed: true}, {ID: 2008, Name: "Dinheiro", Value: "0.5"},
+		{ID: 2010, Name: "Vidas", Value: "3"}, {ID: 2051, Name: "Variável #2051", Value: "-1"},
 	}
 	got := d.Variables()
 	if len(got) != len(want) {
@@ -33,6 +34,15 @@ func TestPGMMVShowsProjectListsByID(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("variável %d: %+v, esperava %+v", i, got[i], want[i])
 		}
+	}
+	missing := d.Missing()
+	for _, s := range []Section{SectionItems, SectionWeapons, SectionArmors, SectionParty} {
+		if !slices.Contains(missing, s) {
+			t.Errorf("a seção %s aparece vazia", s)
+		}
+	}
+	if len(missing) != 4 {
+		t.Errorf("seções escondidas: %v", missing)
 	}
 }
 
@@ -65,6 +75,9 @@ func TestPGMMVEditsOnlyTheChosenValue(t *testing.T) {
 		"variável inexistente":   func(d Document) error { return d.SetVariable(1, "2") },
 		"switch inexistente":     func(d Document) error { return d.SetSwitch(1, true) },
 		"texto na variável":      func(d Document) error { return d.SetVariable(2010, "abc") },
+		// O leitor do jogo recusa o arquivo inteiro por um número destes.
+		"expoente enorme": func(d Document) error { return d.SetVariable(2010, "1e999") },
+		"dígitos demais":  func(d Document) error { return d.SetVariable(2010, strings.Repeat("9", 400)) },
 	} {
 		f := mustOpen(t, pgmmvSample)
 		if err := f.Edit(edit); err == nil {
@@ -78,15 +91,24 @@ func TestPGMMVTreeKeepsTheNumberKind(t *testing.T) {
 	f := mustOpen(t, pgmmvSample)
 	tree := f.Doc.(Tree)
 	scene, rotation := []string{"sceneData", "sceneId"}, []string{"sceneData", "rotation"}
-	for _, v := range []string{"2.5", "2.0", "2e0"} {
-		if tree.CheckNode(scene, v) == nil || tree.SetNode(scene, v) == nil {
-			t.Errorf("sceneId aceitou %q", v)
+	for _, c := range []struct {
+		path  []string
+		value string
+	}{
+		{scene, "2.5"}, {scene, "2.0"}, {scene, "2e0"}, {scene, "2147483648"}, {scene, "-2147483649"}, {scene, ""},
+		{rotation, "1e999"}, {rotation, "-1e999"}, {rotation, "abc"}, {rotation, ""}, {rotation, "007"},
+	} {
+		check, set := tree.CheckNode(c.path, c.value), tree.SetNode(c.path, c.value)
+		if check == nil || set == nil || check.Error() != set.Error() {
+			t.Errorf("%v aceitou %q: %v, %v", c.path, c.value, check, set)
+		} else if strings.Contains(check.Error(), ".0") && !strings.Contains(c.value, ".0") {
+			t.Errorf("a mensagem mostra o que não foi digitado: %v", check)
 		}
 	}
-	if err := tree.SetNode(scene, "2"); err != nil {
+	if err := tree.SetNode(scene, " 2 "); err != nil {
 		t.Error(err)
 	}
-	if err := tree.SetNode(rotation, "90"); err != nil {
+	if err := tree.SetNode(rotation, " 90 "); err != nil {
 		t.Error(err)
 	}
 	if err := tree.SetNode([]string{"scriptPluginInternals"}, " x "); err != nil {
@@ -98,6 +120,46 @@ func TestPGMMVTreeKeepsTheNumberKind(t *testing.T) {
 	}
 	if !strings.Contains(string(out), `"sceneId": 2,`) || !strings.Contains(string(out), `"rotation": 90.0,`) {
 		t.Errorf("tipo do número mudou:\n%.200s", out)
+	}
+}
+
+func TestPGMMVTreeRespectsReadOnly(t *testing.T) {
+	tree := mustOpen(t, pgmmvSample).Doc.(Tree)
+	for item, readOnly := range map[string]bool{"0": false, "1": true} {
+		path := []string{"playData", "variableList", item}
+		nodes, err := tree.Children(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range nodes {
+			err := tree.SetNode(append(path, n.Key), n.Value)
+			if n.ReadOnly != readOnly || (err != nil) != readOnly || (tree.CheckNode(append(path, n.Key), n.Value) != nil) != readOnly {
+				t.Errorf("item %s, %s: só leitura %v, %v", item, n.Key, n.ReadOnly, err)
+			}
+		}
+	}
+}
+
+func TestPGMMVIsRecognizedByBothLists(t *testing.T) {
+	for name, text := range map[string]string{
+		"a.json":    `{"playData":{"switchList":[]}}`,
+		"b.json":    `{"playData":{"variableList":[]}}`,
+		"c.rpgsave": `{"party":{"_gold":7},"playData":{"switchList":[],"variableList":[]}}`,
+	} {
+		d, err := Decode(name, []byte(text), &gamedb.DB{})
+		if err != nil || d.Engine() == enginePGMMV {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	d, err := Decode("play_1.json", []byte(`{"playData":{"switchList":[],"variableList":[{"id":1,"value":1.0},{"id":1,"value":2.0}]}}`), &gamedb.DB{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetVariable(1, "5"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := d.Bytes(); !strings.Contains(string(out), `[{"id":1,"value":5.0},{"id":1,"value":2.0}]`) {
+		t.Errorf("id repetido: %s", out)
 	}
 }
 
@@ -114,6 +176,12 @@ func TestPGMMVExplainsWhatItCannotOpen(t *testing.T) {
 	}
 	if _, err := Decode("play_1.json", []byte("enc\x01\x02\x03\x04binário"), &gamedb.DB{}); err != errPGMMVEncrypted {
 		t.Errorf("cifrado: %v", err)
+	}
+	// As mensagens dos outros formatos continuam as mesmas.
+	for name, text := range map[string]string{"a.ini": "[Infinity]\nx=y z\n", "b.es3": "NaN\x01\x02", "c.sav": "NaN", "d.json": "Infinity Blade", "e.dat": "enc\x01\x02"} {
+		if _, err := Decode(name, []byte(text), &gamedb.DB{}); err == nil || err == errNotFinite || err == errPGMMVEncrypted {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	// Uma seção com esse nome não é um vetor JSON.
 	if d, err := Decode("a.ini", []byte("[NaN]\nouro=\"1.000000\"\n"), &gamedb.DB{}); err != nil || d.Container() != "INI" {

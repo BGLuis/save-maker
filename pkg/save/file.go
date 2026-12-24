@@ -106,7 +106,8 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 			doc, docErr = bindJSON(data, v, box, jsonEngine, db)
 			return true
 		}
-		notFinite = notFinite || jsonErr == ojson.ErrNotFinite
+		// Um INI também pode começar com [NaN], e um texto qualquer com Infinity.
+		notFinite = notFinite || jsonErr == ojson.ErrNotFinite && bytes.HasPrefix(bytes.TrimLeft(data, "\uFEFF \t\r\n"), []byte("{"))
 		if jsonEngine != "" {
 			return false
 		}

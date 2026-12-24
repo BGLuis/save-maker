@@ -86,6 +86,9 @@ func (a *app) switchKeys(c *ui.Context, rows []int) {
 }
 
 func (d *openSave) fixedHint() string {
+	if d.engine == "Pixel Game Maker MV" {
+		return "O jogo recalcula este valor: ele só pode ser visto."
+	}
 	if d.hasTree() {
 		return "Este valor só se edita na Árvore de dados."
 	}

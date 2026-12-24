@@ -100,9 +100,10 @@ func isSaveDir(name string) bool {
 func GameDir(dir string) string {
 	if isSaveDir(filepath.Base(dir)) {
 		dir = filepath.Dir(dir)
-		// O Pixel Game Maker MV põe os saves em Resources/save.
-		if strings.EqualFold(filepath.Base(dir), "Resources") {
-			return filepath.Dir(dir)
+		// O Pixel Game Maker MV põe os saves em Resources/save. No macOS,
+		// Contents/Resources é a pasta de dados de qualquer jogo.
+		if up := filepath.Dir(dir); strings.EqualFold(filepath.Base(dir), "Resources") && !strings.EqualFold(filepath.Base(up), "Contents") {
+			return up
 		}
 	}
 	if strings.EqualFold(filepath.Base(dir), "www") {

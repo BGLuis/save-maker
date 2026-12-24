@@ -332,6 +332,14 @@ func TestCompositeVariableIsViewOnly(t *testing.T) {
 	h.has("Este valor só se edita na Árvore de dados.")
 }
 
+func TestRecalculatedVariableDoesNotPointToTheTree(t *testing.T) {
+	h := openSwitches(t, "../../save/testdata/pgmmv/Resources/save/play_1.json")
+	h.click("Variáveis")
+	h.a.doc.switches.current = 6
+	h.Frame()
+	h.has("O jogo recalcula este valor: ele só pode ser visto.")
+}
+
 func TestShowSwitchAndVariable(t *testing.T) {
 	h := openSwitches(t, swSave(t))
 	h.typeInto("Filtro", "Porta")

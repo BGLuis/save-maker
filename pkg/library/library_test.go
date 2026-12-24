@@ -141,6 +141,10 @@ func TestSlotsOfPixelGameMakerMV(t *testing.T) {
 	if got := GameDir(dir); got != root {
 		t.Errorf("raiz %s", got)
 	}
+	// No macOS, Contents/Resources é a pasta de dados de qualquer jogo.
+	if got, want := GameDir(filepath.Join(root, "Contents", "Resources", "save")), filepath.Join(root, "Contents", "Resources"); got != want {
+		t.Errorf("raiz %s, esperava %s", got, want)
+	}
 	// Fora da pasta de saves, Resources é uma pasta como outra qualquer.
 	if got := GameDir(filepath.Join(root, "Resources")); got != filepath.Join(root, "Resources") {
 		t.Errorf("raiz %s", got)

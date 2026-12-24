@@ -3,6 +3,9 @@ package save
 import (
 	"errors"
 	"fmt"
+	"math"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/BGLuis/save-maker/pkg/gamedb"
@@ -13,6 +16,7 @@ const enginePGMMV = "Pixel Game Maker MV"
 
 var (
 	errNotFinite      = errors.New("o JSON guarda NaN ou Infinity, que este programa ainda não lê; no Pixel Game Maker MV, é uma variável que o jogo dividiu por zero")
+	errReadOnlyItem   = errors.New("este valor é calculado pelo jogo e não pode ser editado")
 	errPGMMVEncrypted = errors.New("o save foi cifrado pelo jogo e não pode ser aberto")
 )
 
@@ -47,7 +51,7 @@ func (d *pgmmvDoc) editable(list string, id int) (item *ojson.Object, err error)
 		switch {
 		case found != id || item != nil:
 		case readOnly:
-			err = fmt.Errorf("o id %d é calculado pelo jogo e não pode ser editado", id)
+			err = errReadOnlyItem
 		default:
 			item, err = o, nil
 		}
@@ -64,6 +68,7 @@ func (d *pgmmvDoc) Switches() []Switch {
 			out = append(out, Switch{ID: id, Name: d.db.SwitchName(id), Value: field(item, "value") == true})
 		}
 	})
+	slices.SortStableFunc(out, func(a, b Switch) int { return a.ID - b.ID })
 	return out
 }
 
@@ -83,6 +88,7 @@ func (d *pgmmvDoc) Variables() []Variable {
 		v.Fixed = v.Fixed || readOnly
 		out = append(out, v)
 	})
+	slices.SortStableFunc(out, func(a, b Variable) int { return a.ID - b.ID })
 	return out
 }
 
@@ -91,57 +97,73 @@ func (d *pgmmvDoc) SetVariable(id int, value string) error {
 	if err != nil {
 		return err
 	}
-	v, _ := convert(nil, value)
-	n, ok := v.(ojson.Number)
-	if !ok {
-		return fmt.Errorf("%q não é um número", value)
+	n, err := pgmmvNumber(value, true)
+	if err != nil {
+		return err
 	}
-	item.Set("value", ojson.Number(asDecimal(string(n))))
+	item.Set("value", ojson.Number(n))
 	return nil
 }
 
 func isDecimal(number string) bool { return strings.ContainsAny(number, ".eE") }
 
-func asDecimal(number string) string {
-	if isDecimal(number) {
-		return number
+// pgmmvNumber confere um número digitado. O leitor do jogo recusa o arquivo inteiro se
+// um decimal não couber em 64 bits, e lê os inteiros, como sceneId, com uma função que
+// só aceita inteiros de 32 bits.
+func pgmmvNumber(text string, decimal bool) (string, error) {
+	v, _ := convert(nil, text)
+	number, ok := v.(ojson.Number)
+	if !ok {
+		return "", fmt.Errorf("%q não é um número", text)
 	}
-	return number + ".0"
+	n := string(number)
+	if !decimal {
+		if _, err := strconv.ParseInt(n, 10, 32); err != nil {
+			return "", fmt.Errorf("este campo só aceita números inteiros de %d a %d", math.MinInt32, math.MaxInt32)
+		}
+		return n, nil
+	}
+	if _, err := strconv.ParseFloat(n, 64); err != nil {
+		return "", errors.New("número grande demais para o jogo")
+	}
+	if !isDecimal(n) {
+		n += ".0"
+	}
+	return n, nil
 }
 
-func (d *pgmmvDoc) SetNode(path []string, value string) error {
-	value, err := d.sameKind(path, value)
-	if err != nil {
-		return err
+func (d *pgmmvDoc) Children(path []string) ([]Node, error) {
+	nodes, err := d.jsonDoc.Children(path)
+	if err == nil && d.readOnlyItem(path) {
+		for i := range nodes {
+			nodes[i].ReadOnly = true
+		}
 	}
-	return d.jsonDoc.SetNode(path, value)
+	return nodes, err
 }
 
-func (d *pgmmvDoc) CheckNode(path []string, value string) error {
-	value, err := d.sameKind(path, value)
-	if err != nil {
-		return err
-	}
-	return d.jsonDoc.CheckNode(path, value)
+func (d *pgmmvDoc) readOnlyItem(path []string) bool {
+	v, _ := d.lookup(path)
+	item, _ := v.(*ojson.Object)
+	return field(item, "readOnly") == true
 }
 
-// sameKind mantém inteiro o que é inteiro: o jogo lê campos como sceneId com uma
-// função que não aceita decimais.
-func (d *pgmmvDoc) sameKind(path []string, value string) (string, error) {
+func (d *pgmmvDoc) SetNode(path []string, value string) error { return d.setNode(path, value, true) }
+
+func (d *pgmmvDoc) CheckNode(path []string, value string) error { return d.setNode(path, value, false) }
+
+func (d *pgmmvDoc) setNode(path []string, value string, write bool) error {
 	current, err := d.lookup(path)
 	if err != nil {
-		return "", err
+		return err
 	}
-	n, ok := current.(ojson.Number)
-	if !ok {
-		return value, nil
+	if len(path) > 0 && d.readOnlyItem(path[:len(path)-1]) {
+		return errReadOnlyItem
 	}
-	value = strings.TrimSpace(value)
-	switch {
-	case isDecimal(string(n)):
-		return asDecimal(value), nil
-	case isDecimal(value):
-		return "", errors.New("este campo só aceita números inteiros")
+	if n, ok := current.(ojson.Number); ok {
+		if value, err = pgmmvNumber(value, isDecimal(string(n))); err != nil {
+			return err
+		}
 	}
-	return value, nil
+	return d.jsonDoc.setNode(path, value, write)
 }
