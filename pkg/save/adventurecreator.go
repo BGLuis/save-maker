@@ -140,7 +140,7 @@ func (d *acDoc) restore(data []byte) error {
 			continue
 		}
 		main, err := f.open(data[start:end])
-		if err != nil && prefixed && f.owns != nil && f.owns(err) {
+		if err != nil && f.owns != nil && f.owns(err) {
 			return fmt.Errorf("o save do Adventure Creator está danificado na parte principal: %w", err)
 		}
 		if err != nil || !f.isMain(main) {

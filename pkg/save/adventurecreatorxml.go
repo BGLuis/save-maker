@@ -419,9 +419,6 @@ func (e *xmlElem) replace(raw []byte, content string) []byte {
 	if !e.empty {
 		return slices.Concat(raw[:e.start], []byte(content), raw[e.end:])
 	}
-	if content == "" {
-		return raw
-	}
 	tag := bytes.TrimRight(raw[:e.start-len("/>")], " \t\r\n")
 	return slices.Concat(tag, []byte(">"+content+"</"+e.name+">"), raw[e.start:])
 }

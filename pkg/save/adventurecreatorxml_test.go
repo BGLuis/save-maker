@@ -209,7 +209,8 @@ func TestACXMLRefusesWhatTheGameWouldNotRead(t *testing.T) {
 }
 
 func TestACXMLUnusualContent(t *testing.T) {
-	f := decodeAC(t, "a.save", `XML<SaveData><mainData>solto<x a="1">1</x><y/><x><![CDATA[<2> ]]>&amp;</x><p:z q='>'></p:z><w> </w><u>007</u></mainData>`+
+	f := decodeAC(t, "a.save", `XML<SaveData><mainData>solto<x a="1">1</x><y/><x><![CDATA[<2> ]]>&amp;</x><p:z q='>'></p:z><w> </w><u nil="true">007</u>`+
+		`<fadeTime>INF</fadeTime><colourR> 1 </colourR><colourG/></mainData>`+
 		`<playerData><a/><b/></playerData><extra><i>1</i><i>2</i></extra></SaveData>||<ArrayOfSingleLevelData><SingleLevelData><allScriptData>`+
 		`<ScriptData><data>&lt;a&gt;&lt;b&gt;1&lt;/b&gt;&lt;/a&gt;</data></ScriptData>`+
 		`<ScriptData><data><![CDATA[<a><b>1</b></a>]]></data></ScriptData>`+
@@ -218,6 +219,7 @@ func TestACXMLUnusualContent(t *testing.T) {
 		`<ScriptData><data>&lt;a&gt;&lt;data&gt;&amp;lt;c&amp;gt;&amp;lt;d/&amp;gt;&amp;lt;/c&amp;gt;&lt;/data&gt;&lt;/a&gt;</data></ScriptData>`+
 		`<ScriptData><data>&lt;a&gt;&lt;b/&gt;&lt;/a&gt;sobra</data></ScriptData>`+
 		`<ScriptData><data>&lt;a&gt;<!-- c -->&lt;b/&gt;&lt;/a&gt;</data></ScriptData>`+
+		`<ScriptData><data>&lt;int&gt;5&lt;/int&gt;</data></ScriptData>`+
 		`</allScriptData></SingleLevelData></ArrayOfSingleLevelData>`)
 	for _, c := range []struct{ path, kind, value string }{
 		{"principal/mainData/x", "number", "1"},
@@ -225,6 +227,9 @@ func TestACXMLUnusualContent(t *testing.T) {
 		{"principal/mainData/p:z", "string", ""},
 		{"principal/mainData/w", "string", ""}, // o jogo descarta os espaços
 		{"principal/mainData/u", "string", "007"},
+		{"principal/mainData/fadeTime", "number", "INF"},
+		{"principal/mainData/colourR", "number", " 1 "},
+		{"principal/mainData/colourG", "number", ""},
 		{"principal/playerData", "object", ""},
 		{"principal/extra", "array", ""},
 		{"principal/extra/1", "number", "2"},
@@ -236,6 +241,7 @@ func TestACXMLUnusualContent(t *testing.T) {
 		{"cenas/0/allScriptData/4/data/data", "string", "<c><d/></c>"},
 		{"cenas/0/allScriptData/5/data", "string", "<a><b/></a>sobra"},
 		{"cenas/0/allScriptData/6/data", "string", "<a><b/></a>"},
+		{"cenas/0/allScriptData/7/data", "string", "<int>5</int>"},
 	} {
 		if n := nodeAt(t, f, xmlPath(c.path)...); n.Kind != c.kind || n.Value != c.value {
 			t.Errorf("%s: %+v", c.path, n)
@@ -244,7 +250,11 @@ func TestACXMLUnusualContent(t *testing.T) {
 	mustSetNode(t, f, "ab", "principal", "mainData", "x (2)")
 	mustSetNode(t, f, "v", "principal", "mainData", "p:z")
 	mustSetNode(t, f, "k", "principal", "mainData", "y")
-	if text := acText(t, f); !strings.HasPrefix(text, `XML<SaveData><mainData>solto<x a="1">1</x><y>k</y><x>ab</x><p:z q='>'>v</p:z><w> </w>`) {
+	for _, key := range []string{"fadeTime", "colourR", "colourG"} {
+		mustSetNode(t, f, "1.5", "principal", "mainData", key)
+	}
+	if text := acText(t, f); !strings.HasPrefix(text, `XML<SaveData><mainData>solto<x a="1">1</x><y>k</y><x>ab</x><p:z q='>'>v</p:z><w> </w><u nil="true">007</u>`+
+		`<fadeTime>1.5</fadeTime><colourR>1.5</colourR><colourG>1.5</colourG></mainData>`) {
 		t.Errorf("gravado: %s", text)
 	}
 }
@@ -256,6 +266,7 @@ func TestACXMLDamagedOrHostile(t *testing.T) {
 	for name, c := range map[string]struct{ text, want string }{
 		"DTD":                  {strings.Replace(sample, "<SaveData", bomb+"<SaveData", 1), "DTD"},
 		"DTD nas cenas":        {main + "||" + strings.Replace(scenes, "<Array", `<!DOCTYPE a SYSTEM "file:///etc/passwd"><Array`, 1), "DTD"},
+		"DTD dentro da raiz":   {"XML<SaveData><a/><!DOCTYPE a></SaveData>", "DTD"},
 		"entidade":             {strings.Replace(sample, "Porto", "&b;", 1), "XML inválido"},
 		"marca trocada":        {strings.Replace(sample, "</mainData>", "</MainData>", 1), "XML inválido"},
 		"caractere proibido":   {strings.Replace(sample, "Porto", "&#1;", 1), "XML inválido"},
@@ -288,7 +299,7 @@ func TestACXMLLeavesOtherFilesAlone(t *testing.T) {
 	for _, text := range []string{
 		`<?xml version="1.0"?><save><gold>1</gold></save>`, `<save/>||<save/>`, "<SaveData><mainData/></SaveData>",
 		"<ArrayOfSingleLevelData/>||<ArrayOfSingleLevelData/>", "XML", "XML abc", "<!DOCTYPE html><html></html>",
-		"XML<x/>", "XML<x/>||{}", "XML<x", "XML<!DOCTYPE x><x/>", "XML<?xml encoding='utf-16'?><x/>", "XML<a>\n[a]\nb=1\n",
+		"<SaveData><a></SaveData>||<ArrayOfSingleLevelData/>", "XML<x/>", "XML<x/>||{}", "XML<x", "XML<!DOCTYPE x><x/>", "XML<?xml encoding='utf-16'?><x/>", "XML<a>\n[a]\nb=1\n",
 	} {
 		for ext, want := range map[string]error{".dat": errNotJSON, ".ini": errNotINI, ".sav": wolf.ErrNotSave, ".es3": errES3Encrypted} {
 			if _, err := Decode("a"+ext, []byte(text), &gamedb.DB{}); err != want {
