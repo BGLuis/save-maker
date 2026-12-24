@@ -96,10 +96,6 @@ func TestTLDUntouchedSaveIsIdentical(t *testing.T) {
 	if out, _ := f.Doc.Bytes(); !bytes.Equal(out, raw) {
 		t.Error("o save com a edição desfeita não é o original")
 	}
-	size := mustOpen(t, tldSample).Doc.(*tldDoc).size
-	if got := f.Doc.(*tldDoc).size; got != size {
-		t.Errorf("as seções somavam %d bytes ao abrir e somam %d depois de desfazer", size, got)
-	}
 	if ok, _ := f.Redo(); !ok || treeNode(t, f.Doc.(Tree), tldUnits...).Value != "50" {
 		t.Error("não refez")
 	}
@@ -252,6 +248,111 @@ func TestTLDRetypingKeepsTheOriginalEscapes(t *testing.T) {
 		}
 		if after, _ := d.snapshot(); bytes.Equal(before, after) != c.same {
 			t.Errorf("%s com %.40q: save igual ao original deveria ser %v", c.path, c.values, c.same)
+		}
+	}
+}
+
+// Uma edição que a árvore não sabe comparar por dentro não pode ser tomada pelo valor
+// antigo e descartada: a árvore mostra estes dois textos inteiros, porque passam do limite.
+func TestTLDKeepsEditsOfTextsItDoesNotOpen(t *testing.T) {
+	texts := `{"n":1}`
+	for range maxTLDTexts {
+		texts = `{"a":` + string(ojson.Marshal(texts)) + `}`
+	}
+	levels := maxTLDDepth - 3 // com m_Dict e global, o texto não cabe por um nível
+	for name, global := range map[string]string{
+		"nível": strings.Repeat(`{"a":`, levels) + `"{\"n\":1}"` + strings.Repeat("}", levels), "textos": texts,
+		"vetores": `{"a":` + strings.Repeat("[", levels-1) + `"{\"n\":1}"` + strings.Repeat("]", levels-1) + `}`,
+	} {
+		tree := openPacked(t, `{"m_Dict":{"global":"`+packTLD(global)+`"}}`).(Tree)
+		path := []string{"m_Dict", "global"}
+		for n := treeNode(t, tree, path...); n.Kind != "string"; n = treeNode(t, tree, path...) {
+			path = append(path, map[string]string{"object": "a", "array": "0"}[n.Kind])
+		}
+		if got := treeNode(t, tree, path...).Value; got != `{"n":1}` {
+			t.Fatalf("%s: o texto foi aberto: %q", name, got)
+		}
+		if err := tree.SetNode(path, `{"n": 1}`); err != nil {
+			t.Fatal(err)
+		}
+		if got := treeNode(t, tree, path...).Value; got != `{"n": 1}` {
+			t.Errorf("%s: a edição foi descartada: %q", name, got)
+		}
+	}
+}
+
+// O que limita uma edição é a soma do que está no save. Uma soma que se afasta disso
+// deixaria passar uma seção que não reabre.
+func TestTLDTotalFollowsTheSave(t *testing.T) {
+	list := func(n int) string { return packTLD(`[` + strings.Repeat("0,", n) + `0]`) }
+	path := filepath.Join(t.TempDir(), "sandbox1")
+	outer := `{"m_Dict":{"lista":"` + list(500) + `","global":"` + packTLD(`{"a":"x","n":NaN}`) + `","b":"` + packTLD(`{"a":"y"}`) + `"}}`
+	if err := os.WriteFile(path, toLZF([]byte(outer)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := mustOpen(t, path)
+	check := func(what string) {
+		t.Helper()
+		d := f.Doc.(*tldDoc)
+		want := 0
+		for _, key := range []string{"lista", "global", "b"} {
+			want += len(unlzf(unpackTLD(sectionText(d, key)), maxLayer))
+		}
+		if got := d.total(); got != want || len(d.sections) != 3 {
+			t.Errorf("%s: %d bytes em %d seções, esperava %d", what, got, len(d.sections), want)
+		}
+	}
+	check("ao abrir")
+	for _, e := range [][]string{{"global/a", "mais texto"}, {"lista", list(9000)}, {"b/a", ""}, {"lista", "não é base64"}, {"lista", "QUJD"}, {"global/a", "x"}} {
+		mustEdit(t, f, func(d Document) error { return d.(Tree).SetNode(strings.Split("m_Dict/"+e[0], "/"), e[1]) })
+		check(e[0])
+	}
+	if n := treeNode(t, f.Doc.(Tree), "m_Dict", "global", "n"); n.Kind != "number" {
+		t.Errorf("o NaN virou %+v", n)
+	}
+	for _, step := range []func() (bool, error){f.Undo, f.Undo, f.Undo, f.Undo, f.Undo, f.Undo, f.Redo, f.Redo, f.Redo} {
+		if ok, err := step(); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		check("desfazendo e refazendo")
+	}
+}
+
+func sectionText(d *tldDoc, key string) string {
+	text, _ := field(d.root.Object(tldSections), key).(string)
+	return text
+}
+
+// O valor antigo volta com os escapes do jogo, que podem ocupar mais que os digitados. Sem
+// espaço para eles, fica o que foi digitado.
+func TestTLDChecksTheSizeThatIsWritten(t *testing.T) {
+	letters := func(mib int) string { return packTLD(`{"a":"` + strings.Repeat("a", mib<<20-8) + `"}`) }
+	d := openPacked(t, `{"m_Dict":{"global":"`+letters(1)+`","A":"`+packTLD(`{"a":"`+strings.Repeat(`\u00e9`, 1<<20)+`"}`)+
+		`","B":"`+letters(15)+`","C":"`+letters(15)+`","D":"`+letters(15)+`","E":"`+letters(10)+`"}}`).(*tldDoc)
+	original := sectionText(d, "A")
+	for _, c := range []struct {
+		key, value string
+		want       error
+		original   bool // a seção A está como no arquivo
+	}{
+		{"A", "x", nil, false}, {"E", strings.Repeat("a", 15<<20-8), nil, false},
+		{"A", strings.Repeat("é", 1<<20), nil, false}, {"A", strings.Repeat("é", 2<<20), errTLDTooLarge, false},
+		{"A", "x", nil, false}, {"E", strings.Repeat("a", 11<<20), nil, false},
+		{"A", strings.Repeat("é", 1<<20), nil, true},
+	} {
+		path := []string{"m_Dict", c.key, "a"}
+		if check, set := d.CheckNode(path, c.value), d.SetNode(path, c.value); check != c.want || set != c.want {
+			t.Errorf("%s: %v e %v, esperava %v", c.key, check, set, c.want)
+		}
+		if total := d.total(); total > maxTLDSections || (sectionText(d, "A") == original) != c.original {
+			t.Errorf("%s: %d bytes, com a seção do arquivo: %v", c.key, total, !c.original)
+		}
+	}
+	// Quem já passa do limite, com uma seção que não abre, ainda pode encolher outra.
+	d.root.Object(tldSections).Set("D", packTLD(`[`+strings.Repeat("0,", 12<<20)+`0]`))
+	for value, want := range map[string]error{strings.Repeat("a", 10<<20): nil, strings.Repeat("a", 12<<20): errTLDTooLarge} {
+		if err := d.CheckNode([]string{"m_Dict", "E", "a"}, value); err != want {
+			t.Errorf("acima do limite, com %d bytes: %v", len(value), err)
 		}
 	}
 }

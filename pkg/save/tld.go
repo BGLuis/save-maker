@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,9 +38,15 @@ type tldDoc struct {
 	TreeOnly
 	*jsonDoc
 	sections map[string]string // as que a árvore abre, pela chave, como vieram no arquivo
-	size     int               // a soma delas agora, descomprimidas
+	sizes    map[string]tldSize
 	last     [maxTLDTexts + 1]tldText
 	listed   map[string]Node // os nós das seções, pelo texto delas
+}
+
+// tldSize lembra o tamanho descomprimido de uma seção, enquanto o texto dela for packed.
+type tldSize struct {
+	packed string
+	size   int
 }
 
 // tldText é um JSON aberto de dentro de um texto.
@@ -59,14 +66,13 @@ func openTLD(d *jsonDoc) *tldDoc {
 	if dict == nil || names[len(names)-1] != "lzf" || height(d.root) > maxTLDDepth {
 		return nil
 	}
-	t := &tldDoc{jsonDoc: d, sections: map[string]string{}}
+	t := &tldDoc{jsonDoc: d, sections: map[string]string{}, sizes: map[string]tldSize{}}
 	// global vem primeiro porque é ela que identifica o save: se outra seção tomasse o lugar
 	// dela, o arquivo reabriria como outro formato.
 	for _, key := range append([]string{"global"}, dict.Keys()...) {
 		packed, _ := field(dict, key).(string)
 		size := lzfSize(unpackTLD(packed))
-		if t.sections[key] == "" && size > 0 && size <= min(maxTLDSections-t.size, maxTLDSection) {
-			t.size += size
+		if t.sections[key] == "" && size > 0 && size <= min(maxTLDSections-t.total(), maxTLDSection) {
 			t.sections[key] = packed
 		}
 	}
@@ -223,12 +229,8 @@ func (d *tldDoc) setNode(path []string, value string, write bool) error {
 			return nil
 		}
 		if t.section {
-			if len(text) > maxTLDSection || d.size-len(t.text)+len(text) > maxTLDSections {
-				return errTLDTooLarge
-			}
-			if write {
-				text = d.pack(t.path[1], text, t.root)
-				d.size += lzfSize(unpackTLD(string(text))) - len(t.text)
+			if text, err = d.pack(t, text, write); err != nil {
+				return err
 			}
 		}
 		out := &jsonDoc{root: texts[i-1].root}
@@ -278,31 +280,78 @@ func (d *tldDoc) expand(v any, path []string, level, depth int) any {
 	return v
 }
 
-// restore também desfaz o tamanho das seções.
-func (d *tldDoc) restore(data []byte) error {
-	if err := d.jsonDoc.restore(data); err != nil {
-		return err
-	}
-	d.size = 0
+// total soma o tamanho das seções. Só lê de novo as que mudaram.
+func (d *tldDoc) total() int {
+	total, dict := 0, d.root.Object(tldSections)
 	for key := range d.sections {
-		packed, _ := field(d.root.Object(tldSections), key).(string)
-		d.size += lzfSize(unpackTLD(packed))
+		packed, _ := field(dict, key).(string)
+		size := d.sizes[key].size
+		if d.sizes[key].packed != packed {
+			size = max(0, lzfSize(unpackTLD(packed)))
+		}
+		d.sizes[key] = tldSize{packed, size}
+		total += size
 	}
-	return nil
+	return total
 }
 
-// pack devolve a seção key com o conteúdo text, já lido em root, que é consumido. Se
-// todos os valores são os do arquivo, ela volta como o jogo a escreveu, mesmo que os
-// escapes de um texto redigitado sejam outros, e o save deixa de ter mudança.
-func (d *tldDoc) pack(key string, text []byte, root *ojson.Object) []byte {
-	original := d.sections[key]
-	if was, ok := d.open([]string{tldSections, key}, original, 1, 2, true); ok {
-		values := func(o *ojson.Object) []byte { return ojson.Marshal(d.expand(o, nil, 2, 2)) }
-		if bytes.Equal(values(was.root), values(root)) {
-			return []byte(original)
-		}
+// pack devolve a seção t com o conteúdo text, já lido em t.root; sem write, só confere se
+// ela cabe. Se todos os valores são os do arquivo, ela volta como o jogo a escreveu, mesmo
+// que os escapes de um texto redigitado sejam outros, e o save deixa de ter mudança. A do
+// jogo pode ser maior que text, e só volta se também couber.
+func (d *tldDoc) pack(t tldText, text []byte, write bool) ([]byte, error) {
+	most := min(maxTLDSection, max(len(t.text), maxTLDSections-d.total()+len(t.text)))
+	if len(text) > most {
+		return nil, errTLDTooLarge
 	}
-	return base64.StdEncoding.AppendEncode(nil, toLZF(text))
+	if !write {
+		return nil, nil
+	}
+	was, ok := d.open(t.path, d.sections[t.path[1]], 1, 2, true)
+	if ok && len(was.text) <= most && d.same(was.root, t.root, 2, 2) {
+		return []byte(was.packed), nil
+	}
+	return base64.StdEncoding.AppendEncode(nil, toLZF(text)), nil
+}
+
+// same diz se a árvore mostra os mesmos valores em a e b, que estão no mesmo lugar dela.
+func (d *tldDoc) same(a, b any, level, depth int) bool {
+	if a == b {
+		return true
+	}
+	switch a := a.(type) {
+	case string:
+		b, _ := b.(string)
+		was, ok := d.open(nil, a, level, depth, true)
+		if !ok {
+			return false
+		}
+		now, ok := d.open(nil, b, level, depth, true)
+		return ok && d.same(was.root, now.root, level+1, depth)
+	case *ojson.Array:
+		b, ok := b.(*ojson.Array)
+		if !ok || len(a.Items) != len(b.Items) {
+			return false
+		}
+		for i := range a.Items {
+			if !d.same(a.Items[i], b.Items[i], level, depth+1) {
+				return false
+			}
+		}
+		return true
+	case *ojson.Object:
+		b, ok := b.(*ojson.Object)
+		if !ok || !slices.Equal(a.Keys(), b.Keys()) {
+			return false
+		}
+		for _, key := range a.Keys() {
+			if !d.same(field(a, key), field(b, key), level, depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // tldNumber confere um número digitado no lugar de current. Um inteiro continua inteiro
