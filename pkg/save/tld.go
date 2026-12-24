@@ -69,10 +69,12 @@ func openTLD(d *jsonDoc) *tldDoc {
 	t := &tldDoc{jsonDoc: d, sections: map[string]string{}, sizes: map[string]tldSize{}}
 	// global vem primeiro porque é ela que identifica o save: se outra seção tomasse o lugar
 	// dela, o arquivo reabriria como outro formato.
+	total := 0
 	for _, key := range append([]string{"global"}, dict.Keys()...) {
 		packed, _ := field(dict, key).(string)
 		size := lzfSize(unpackTLD(packed))
-		if t.sections[key] == "" && size > 0 && size <= min(maxTLDSections-t.total(), maxTLDSection) {
+		if t.sections[key] == "" && size > 0 && size <= min(maxTLDSections-total, maxTLDSection) {
+			total += size
 			t.sections[key] = packed
 		}
 	}

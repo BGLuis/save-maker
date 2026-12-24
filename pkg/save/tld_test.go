@@ -337,7 +337,7 @@ func TestTLDChecksTheSizeThatIsWritten(t *testing.T) {
 	}{
 		{"A", "x", nil, false}, {"E", strings.Repeat("a", 15<<20-8), nil, false},
 		{"A", strings.Repeat("é", 1<<20), nil, false}, {"A", strings.Repeat("é", 2<<20), errTLDTooLarge, false},
-		{"A", "x", nil, false}, {"E", strings.Repeat("a", 11<<20), nil, false},
+		{"A", "x", nil, false}, {"E", strings.Repeat("a", 12<<20-16), nil, false}, // a do arquivo cabe justa
 		{"A", strings.Repeat("é", 1<<20), nil, true},
 	} {
 		path := []string{"m_Dict", c.key, "a"}
@@ -367,10 +367,10 @@ func TestTLDRefusesAnEditThatWouldNotReopen(t *testing.T) {
 		grow  int
 		ok    bool
 	}{
-		"seção no limite":  {`"global":"` + full + `"`, 900, true},
-		"seção acima":      {`"global":"` + full + `"`, 1100, false},
-		"todas, no limite": {`"global":"` + filler(10) + `","b":"` + full + `","c":"` + full + `","d":"` + full + `","e":"` + full + `"`, 3500, true},
-		"todas, acima":     {`"global":"` + filler(10) + `","b":"` + full + `","c":"` + full + `","d":"` + full + `","e":"` + full + `"`, 4500, false},
+		"seção no limite":  {`"global":"` + full + `"`, 992, true},
+		"seção acima":      {`"global":"` + full + `"`, 993, false},
+		"todas, no limite": {`"global":"` + filler(10) + `","b":"` + full + `","c":"` + full + `","d":"` + full + `","e":"` + full + `"`, 3950, true},
+		"todas, acima":     {`"global":"` + filler(10) + `","b":"` + full + `","c":"` + full + `","d":"` + full + `","e":"` + full + `"`, 3951, false},
 	} {
 		tree := openPacked(t, `{"m_Dict":{`+c.outer+`}}`).(Tree)
 		path := []string{"m_Dict", "global", "a"}
@@ -583,6 +583,39 @@ func TestTLDBoundsHostileSections(t *testing.T) {
 	}
 	if err := tree.SetNode(path, "x"); err != nil {
 		t.Error(err)
+	}
+}
+
+// A prévia da biblioteca abre os arquivos sozinha: um de poucos KB não pode prendê-la.
+func TestTLDOpensManySectionsQuickly(t *testing.T) {
+	var dict strings.Builder
+	for i := range 20000 {
+		dict.WriteString(`,"` + string(ojson.Int(i)) + `":"` + packTLD(`{}`) + `"`)
+	}
+	start := time.Now()
+	openPacked(t, `{"m_Dict":{"global":"`+packTLD(`{"a":1}`)+`"`+dict.String()+`}}`)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("levou %v", took)
+	}
+}
+
+// Dois conteúdos tomados por iguais descartariam a edição.
+func TestTLDSameTellsValuesApart(t *testing.T) {
+	read := func(text string) any {
+		v, err := ojson.Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	d := &tldDoc{jsonDoc: &jsonDoc{}}
+	for _, c := range [][2]string{
+		{`0`, `-0`}, {`100`, `1e2`}, {`1`, `"1"`}, {`null`, `""`}, {`{}`, `[]`}, {`[1]`, `[1,2]`}, {`[1,2]`, `[1]`},
+		{`{"a":null}`, `{"b":null}`}, {`{"a":1}`, `{"a":1,"b":1}`}, {`"{\"a\":1}"`, `"{\"a\":2}"`}, {`"{\"a\":1}"`, `"x"`},
+	} {
+		if d.same(read(c[0]), read(c[1]), 2, 2) || d.same(read(c[1]), read(c[0]), 2, 2) {
+			t.Errorf("%s e %s são iguais", c[0], c[1])
+		}
 	}
 }
 
