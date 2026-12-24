@@ -15,6 +15,7 @@ import (
 	"github.com/BGLuis/save-maker/pkg/gvas"
 	"github.com/BGLuis/save-maker/pkg/nrbf"
 	"github.com/BGLuis/save-maker/pkg/ojson"
+	"github.com/BGLuis/save-maker/pkg/visionaire"
 	"github.com/BGLuis/save-maker/pkg/wolf"
 )
 
@@ -155,7 +156,7 @@ var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, 
 var rubyHeader = []byte{4, 8}
 
 func signed(data []byte) bool {
-	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data)
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data) || visionaire.HasHeader(data)
 }
 
 func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
@@ -164,6 +165,9 @@ func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document
 	}
 	if gvas.HasHeader(data) {
 		return openGVAS(data, box)
+	}
+	if visionaire.HasHeader(data) {
+		return openVisionaire(data, box)
 	}
 	if bytes.HasPrefix(data, lsdHeader) || ext == ".lsd" {
 		return openLSD(data, box, db)
