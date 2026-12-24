@@ -62,14 +62,18 @@ func openPal(t *testing.T, data []byte) *File {
 
 func TestPalworldUntouchedIsIdentical(t *testing.T) {
 	sample := readSample(t, ue5Sample)
+	// O zlib chega perto do limite: um LocalData.sav real encolhe mais de 400 vezes.
+	sparse := append(slices.Clone(sample), make([]byte, 16<<20)...)
 	for name, c := range map[string]struct {
 		data, gvas []byte
 		container  string
 	}{
-		"zlib":        {plz('1', sample), sample, "PlZ + GVAS"},
-		"zlib duplo":  {plz('2', sample), sample, "PlZ + GVAS"},
-		"blocos crus": {storedPLM(sample), sample, "PlM + GVAS"},
-		"Oodle":       {playerPLM(t), nil, "PlM + GVAS"},
+		"quase só zeros":        {plz('1', sparse), sparse, "PlZ + GVAS"},
+		"quase só zeros, duplo": {plz('2', sparse), sparse, "PlZ + GVAS"},
+		"zlib":                  {plz('1', sample), sample, "PlZ + GVAS"},
+		"zlib duplo":            {plz('2', sample), sample, "PlZ + GVAS"},
+		"blocos crus":           {storedPLM(sample), sample, "PlM + GVAS"},
+		"Oodle":                 {playerPLM(t), nil, "PlM + GVAS"},
 	} {
 		f := openPal(t, c.data)
 		if f.Doc.Container() != c.container {
