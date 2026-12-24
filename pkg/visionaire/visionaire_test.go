@@ -212,6 +212,7 @@ func TestRefusesWhatDoesNotAddUp(t *testing.T) {
 	only := func(tables ...[]byte) []byte { return tags(tagRoot, tables...) }
 	conditionTags := tags(tagConditions, tags(0xC0, fields(conditionFields...)...))
 	valueTags := tags(tagValues, tags(0x147, fields(valueFields...)...))
+	sized := content(v4.schema(), good...)
 	for name, data := range map[string][]byte{
 		"condições a mais":         with(1, count(conditions, len(v4.conditions)+1)),
 		"condições a menos":        with(1, count(conditions, len(v4.conditions)-1)),
@@ -229,6 +230,9 @@ func TestRefusesWhatDoesNotAddUp(t *testing.T) {
 			conditions, values),
 		"condições repetidas": content(only(conditionTags, conditionTags, valueTags), conditions, conditions, values),
 		"sem os valores":      content(only(conditionTags), conditions),
+		// Sem a conferência, o resto do arquivo ainda seria lido até o fim.
+		"tamanhos diferentes": slices.Concat(sized[:0x3A], u32(1), sized[0x3E:]),
+		"campo com subcampos": bytes.Replace(sized, tags(0x94, fields(0xC, 0xD)...), append(tags(0x94, fields(0xC, 0xD)...)[:10], 1, 0), 1),
 		"raiz de outro tipo":  content(append(tags(0x65), v4.schema()[4:]...), good...),
 	} {
 		if _, err := Parse(data); err == nil || errors.Is(err, ErrEncrypted) {
@@ -241,6 +245,14 @@ func TestRefusesWhatDoesNotAddUp(t *testing.T) {
 	}
 	if _, err := Parse(content(only(conditionTags, valueTags), conditions, values, []byte{0})); err == nil {
 		t.Error("sobra depois da última tabela")
+	}
+}
+
+// O JSON exportado e as chaves da árvore precisam ser UTF-8.
+func TestInvalidTextIsReplaced(t *testing.T) {
+	f := mustParse(t, synthetic{conditions: []condition{{"Jo\xE3o", 1}}, values: []value{{name: "a", text: "\xE9"}}}.build())
+	if name, text := f.Conditions[0].Name, f.Text(f.Values[0]); name != "Jo\uFFFDo" || text != "\uFFFD" {
+		t.Errorf("%q %q", name, text)
 	}
 }
 
@@ -262,6 +274,12 @@ func TestEncryptedContentHasItsOwnError(t *testing.T) {
 	if _, err := Parse(raw); err != ErrEncrypted {
 		t.Errorf("%v", err)
 	}
+	// O bloco só fica em 0x2E quando o índice tem dois arquivos. Com outra quantidade,
+	// não estar lá não prova que o conteúdo é cifrado.
+	raw[7] = 3
+	if _, err := Parse(raw); err != errIndex {
+		t.Errorf("índice de três arquivos: %v", err)
+	}
 }
 
 // Um arquivo comprimido de poucos KB pode chegar aqui com dezenas de MB.
@@ -273,6 +291,13 @@ func TestHostileSizesStayCheap(t *testing.T) {
 	begin := time.Now()
 	if _, err := Parse(manyRecords); err != errTooMany {
 		t.Errorf("%d condições: %v", n, err)
+	}
+	const half = maxRecords/2 + 1
+	valueRecord := slices.Concat(text(""), make([]byte, 16), text(""))
+	both := wrap(slices.Concat(v4.schema(), table(0), table(half, bytes.Repeat(record, half)), table(0),
+		table(half, bytes.Repeat(valueRecord, half)), table(0)))
+	if _, err := Parse(both); err != errTooMany {
+		t.Errorf("o limite vale para as duas tabelas somadas: %v", err)
 	}
 	for name, data := range map[string][]byte{
 		"tabelas vazias":     wrap(slices.Concat(tags(tagRoot), bytes.Repeat([]byte(mark), size/4))),

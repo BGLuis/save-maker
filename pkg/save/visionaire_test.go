@@ -45,7 +45,7 @@ func TestVisionaireShowsConditionsAndValues(t *testing.T) {
 		{vis4Sample, "textos dos valores", "herói", "string", "Zé", true},
 		{vis5Sample, "valores", "escala", "number", "2", false},
 		{vis5Sample, "decimais dos valores", "escala", "number", "2.5", true},
-		{vis5Sample, "decimais dos valores", "moedas", "number", "-1", true},
+		{vis5Sample, "decimais dos valores", "moedas", "number", "-1.0", true},
 	} {
 		n := nodeAt(t, mustOpen(t, c.sample), c.group, c.name)
 		if n.Kind != c.kind || n.Value != c.value || n.ReadOnly != c.readOnly {
@@ -59,7 +59,23 @@ func TestVisionaireShowsConditionsAndValues(t *testing.T) {
 	if groups, _ := tree.Children(nil); len(groups) != 3 {
 		t.Errorf("sem o campo 0x325 não há decimais: %+v", groups)
 	}
-	for _, path := range [][]string{{"nada"}, {"valores", "moedas"}, {"valores", "moedas", "x"}} {
+	for _, sample := range []string{vis4Sample, vis5Sample} {
+		tree := mustOpen(t, sample).Doc.(Tree)
+		groups, _ := tree.Children(nil)
+		for _, g := range groups {
+			if nodes, err := tree.Children([]string{g.Key}); err != nil || len(nodes) != g.Children {
+				t.Errorf("%s: %s anuncia %d filhos e tem %d (%v)", sample, g.Key, g.Children, len(nodes), err)
+			}
+		}
+	}
+	// A janela mostraria um float32 sem casas decimais como um inteiro.
+	if n := nodeAt(t, mustOpen(t, vis5Sample), "decimais dos valores", "volume"); n.Value != "41.0" || n.Type != "float32" {
+		t.Errorf("%+v", n)
+	}
+	if err := tree.SetNode([]string{"decimais dos valores", "moedas"}, "1"); err == nil || !strings.Contains(err.Error(), "não existe") {
+		t.Errorf("um grupo que o save não tem: %v", err)
+	}
+	for _, path := range [][]string{{"nada"}, {"decimais dos valores"}, {"valores", "moedas"}, {"valores", "moedas", "x"}} {
 		if _, err := tree.Children(path); err == nil {
 			t.Errorf("%v tem filhos", path)
 		}

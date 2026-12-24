@@ -107,7 +107,11 @@ func (d *visDoc) Children(path []string) ([]Node, error) {
 				continue
 			}
 		case visFloats:
-			n.Value, n.ReadOnly = strconv.FormatFloat(float64(d.file.Float(r)), 'g', -1, 32), true
+			n.Value, n.Type, n.ReadOnly = strconv.FormatFloat(float64(d.file.Float(r)), 'g', -1, 32), "float32", true
+			// Sem isto, a janela chamaria 41 de número inteiro.
+			if !strings.ContainsAny(n.Value, ".eEnN") {
+				n.Value += ".0"
+			}
 		}
 		nodes = append(nodes, n)
 	}

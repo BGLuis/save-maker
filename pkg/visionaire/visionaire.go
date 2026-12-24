@@ -46,6 +46,7 @@ var (
 	// ErrEncrypted indica um arquivo com o conteúdo cifrado, e não só o índice.
 	ErrEncrypted = errors.New("o conteúdo deste arquivo do Visionaire Studio foi cifrado pelo jogo, o que não é suportado")
 
+	errIndex     = errors.New("VIS3: o arquivo não tem a organização dos saves conhecidos do Visionaire Studio")
 	errTruncated = errors.New("VIS3: arquivo truncado ou com tamanho inválido")
 	errLayout    = errors.New("VIS3: as tabelas do save não têm a estrutura esperada")
 	errTooMany   = fmt.Errorf("VIS3: o save tem mais de %d condições e valores", maxRecords)
@@ -111,6 +112,9 @@ func Parse(data []byte) (*File, error) {
 		return nil, errTruncated
 	}
 	if string(data[content:content+4]) != "VBIN" {
+		if binary.BigEndian.Uint32(data[4:]) != 2 {
+			return nil, errIndex
+		}
 		return nil, ErrEncrypted
 	}
 	r := &reader{data: data, pos: content + 8}
