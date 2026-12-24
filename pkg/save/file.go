@@ -351,6 +351,12 @@ func (f *File) Export() []byte {
 		out.Set("data", d.export())
 		return ojson.MarshalIndent(out)
 	}
+	if d, ok := f.Doc.(*tldDoc); ok {
+		out.Set("format", "tree")
+		out.Set("engine", d.engine)
+		out.Set("data", d.export())
+		return ojson.MarshalIndent(out)
+	}
 	if t, ok := f.Doc.(Tree); ok {
 		out.Set("format", "tree")
 		out.Set("engine", f.Doc.Engine())

@@ -188,6 +188,74 @@ func TestTLDRefusesWhatTheGameCannotRead(t *testing.T) {
 	}
 }
 
+func TestTLDNumberKeepsTheWidth(t *testing.T) {
+	for _, c := range []struct {
+		current, value string
+		ok             bool
+	}{
+		{"-5000000000", "9223372036854775807", true}, {"5000000000", "-1", true}, {"5000000000", "9223372036854775808", false},
+		{"18446744073709551615", "18446744073709551614", true}, {"18446744073709551615", "0", true},
+		{"18446744073709551615", "-1", false}, {"18446744073709551615", "18446744073709551616", false},
+		{"18446744073709551615", "+1", false}, {"18446744073709551615", "00018446744073709551614", false},
+		{"5", "-2147483648", true}, {"5", "-2147483649", false}, {"5", "-05", false}, {"3000000000", "2147483648", true},
+	} {
+		if got, err := tldNumber(c.current, c.value); (err == nil) != c.ok || c.ok && got != c.value {
+			t.Errorf("%s no lugar de %s: %q, %v", c.value, c.current, got, err)
+		}
+	}
+}
+
+// Quem volta ao valor antigo precisa ver o save como estava, sem uma mudança a gravar.
+func TestTLDTypingTheOldValueBackRestoresTheSave(t *testing.T) {
+	f := mustOpen(t, tldSample)
+	for _, c := range []struct {
+		value string
+		dirty bool
+	}{{"50", true}, {"12", false}} {
+		mustEdit(t, f, func(d Document) error { return d.(Tree).SetNode(tldUnits, c.value) })
+		if f.Dirty() != c.dirty {
+			t.Errorf("com %s: alterado %v", c.value, f.Dirty())
+		}
+	}
+	if out, _ := f.Doc.Bytes(); !bytes.Equal(out, readTLD(t)) {
+		t.Error("o save não voltou a ser o original")
+	}
+}
+
+// Uma seção acima do limite não abriria mais, e o save gravado voltaria como outro
+// formato.
+func TestTLDRefusesAnEditThatWouldNotReopen(t *testing.T) {
+	filler := func(n int) string { return packTLD(`{"a":"` + strings.Repeat("a", n) + `"}`) }
+	full := filler(maxTLDSection - 1000)
+	for name, c := range map[string]struct {
+		outer string
+		grow  int
+		ok    bool
+	}{
+		"seção no limite":  {`"global":"` + full + `"`, 900, true},
+		"seção acima":      {`"global":"` + full + `"`, 1100, false},
+		"todas, no limite": {`"global":"` + filler(10) + `","b":"` + full + `","c":"` + full + `","d":"` + full + `","e":"` + full + `"`, 3500, true},
+		"todas, acima":     {`"global":"` + filler(10) + `","b":"` + full + `","c":"` + full + `","d":"` + full + `","e":"` + full + `"`, 4500, false},
+	} {
+		tree := openPacked(t, `{"m_Dict":{`+c.outer+`}}`).(Tree)
+		path := []string{"m_Dict", "global", "a"}
+		value := treeNode(t, tree, path...).Value + strings.Repeat("b", c.grow)
+		before, _ := tree.(Document).Bytes()
+		check := tree.CheckNode(path, value)
+		if out, _ := tree.(Document).Bytes(); !bytes.Equal(out, before) {
+			t.Errorf("%s: conferir mudou o save", name)
+		}
+		set := tree.SetNode(path, value)
+		if (check == nil) != c.ok || check != set {
+			t.Errorf("%s: %v, %v", name, check, set)
+		}
+		out, _ := tree.(Document).Bytes()
+		if d, err := Decode("sandbox1", out, &gamedb.DB{}); err != nil || d.Engine() != engineTLD {
+			t.Errorf("%s: reaberto como %v (%v)", name, d, err)
+		}
+	}
+}
+
 // Quem edita um item não pode mudar outro que tenha o mesmo texto.
 func TestTLDEqualTextsAreIndependent(t *testing.T) {
 	item := `{\"n\":1}`
@@ -202,6 +270,29 @@ func TestTLDEqualTextsAreIndependent(t *testing.T) {
 	for _, c := range [][2]string{{"global/b/n", "1"}, {"global/a/n", "2"}, {"x/a/n", "1"}} {
 		if got := treeNode(t, tree, strings.Split("m_Dict/"+c[0], "/")...).Value; got != c[1] {
 			t.Errorf("%s: %s, esperava %s", c[0], got, c[1])
+		}
+	}
+}
+
+// Duas seções iguais são dois nós, e o mesmo texto fora de m_Dict não é uma seção: o
+// jogo só o descomprime lá.
+func TestTLDSectionsBelongToTheirKeys(t *testing.T) {
+	section := packTLD(`{"n":1}`)
+	tree := openPacked(t, `{"copia":"`+section+`","outro":{"global":"`+section+`"},"m_Dict":{"global":"`+section+`","x":"`+section+`"}}`).(Tree)
+	for range 2 {
+		for _, key := range []string{"global", "x"} {
+			if got, want := treeNode(t, tree, "m_Dict", key), (Node{Key: key, Kind: "object", Children: 1}); got != want {
+				t.Errorf("%s: %+v", key, got)
+			}
+		}
+		if got := field(tree.(*tldDoc).export().(*ojson.Object), "copia"); got != section {
+			t.Errorf("fora de m_Dict, exportado: %v", got)
+		}
+		if got := treeNode(t, tree, "copia"); got.Kind != "string" || got.Value != section {
+			t.Errorf("fora de m_Dict: %+v", got)
+		}
+		if got := treeNode(t, tree, "outro", "global"); got.Kind != "string" {
+			t.Errorf("em outro objeto: %+v", got)
 		}
 	}
 }
@@ -300,6 +391,43 @@ func TestTLDBoundsHostileSections(t *testing.T) {
 	}
 }
 
+// Cada texto aberto traz os níveis dele: sem uma cota comum, poucos bytes fariam uma
+// árvore de dezenas de milhares de níveis, que esgota a memória ao exportar.
+func TestTLDBoundsTheDepthOfTheWholeTree(t *testing.T) {
+	deep := func(n int, inside string) string {
+		return `{"a":` + strings.Repeat("[", n) + inside + strings.Repeat("]", n) + `}`
+	}
+	text := func(s string) string { return string(ojson.Marshal(s)) }
+	save := func(global string) string { return `{"m_Dict":{"global":"` + packTLD(global) + `"}}` }
+	for name, c := range map[string]struct {
+		outer  string
+		levels int // quantos níveis a árvore mostra; zero se não é aberto como do jogo
+	}{
+		// m_Dict, global e a são três níveis, e cada vetor, mais um.
+		"uma seção no limite": {save(deep(maxTLDDepth-4, "1")), maxTLDDepth - 1},
+		"uma seção acima":     {save(deep(maxTLDDepth-2, "1")), 0},
+		"textos somados":      {save(deep(40, text(deep(40, text(deep(40, "1")))))), 3 + 40 + 1 + 40},
+		"fora das seções":     {`{"b":` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `,` + save("{}")[1:], 0},
+	} {
+		d := openPacked(t, c.outer)
+		if (d.Engine() == engineTLD) != (c.levels > 0) {
+			t.Errorf("%s: aberto como %q", name, d.Engine())
+			continue
+		}
+		if c.levels == 0 {
+			continue
+		}
+		for range 2 { // a segunda vez vem dos textos já abertos
+			if got := height(treeJSON(d.(Tree), nil, Node{Kind: "object"})) - 1; got != c.levels {
+				t.Errorf("%s: %d níveis, esperava %d", name, got, c.levels)
+			}
+		}
+		if got := height(d.(*tldDoc).export()) - 1; got != c.levels {
+			t.Errorf("%s: exportou %d níveis, esperava %d", name, got, c.levels)
+		}
+	}
+}
+
 // O LZF não tem conferência: um arquivo cortado entre dois blocos só é recusado porque
 // o JSON dentro dele não termina.
 func TestTLDRefusesACutSave(t *testing.T) {
@@ -316,6 +444,13 @@ func TestTLDExportsTheOpenedSections(t *testing.T) {
 	v, err := ojson.Parse(f.Export())
 	if err != nil {
 		t.Fatal(err)
+	}
+	tree := ojson.MarshalIndent(treeJSON(f.Doc.(Tree), nil, Node{Kind: "object"}))
+	if data := ojson.MarshalIndent(field(v.(*ojson.Object), "data")); !bytes.Equal(data, tree) {
+		t.Errorf("o JSON exportado não é o da árvore:\n%s", data)
+	}
+	if out, _ := f.Doc.Bytes(); !bytes.Equal(out, readTLD(t)) {
+		t.Error("exportar mudou o save")
 	}
 	global := v.(*ojson.Object).Object("data").Object("m_Dict").Object("global")
 	if n := intField(global.Object("m_LogSerialized"), "m_Day"); n != 3 {
