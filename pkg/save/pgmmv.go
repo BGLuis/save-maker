@@ -85,7 +85,9 @@ func (d *pgmmvDoc) Variables() []Variable {
 	var out []Variable
 	d.each("variableList", func(id int, item *ojson.Object, readOnly bool) {
 		v := variableOf(id, d.db.VariableName(id), field(item, "value"))
-		v.Value = strings.TrimSuffix(v.Value, ".0")
+		if v.Value = strings.TrimSuffix(v.Value, ".0"); v.Value == "-0" {
+			v.Value = "0"
+		}
 		v.Fixed = v.Fixed || readOnly
 		out = append(out, v)
 	})
@@ -128,12 +130,15 @@ func pgmmvNumber(text string, decimal bool) (string, error) {
 	if err != nil {
 		return "", errors.New("número grande demais para o jogo")
 	}
-	// Ele também recusa zeros como 0e999: o número é gravado na forma mais curta.
+	// Ele também recusa formas longas de números que cabem, como 0e999.
 	short, err := json.Marshal(f)
 	if err != nil {
 		return "", err
 	}
-	if n = string(short); !isDecimal(n) {
+	if len(short) < len(n) {
+		n = string(short)
+	}
+	if !isDecimal(n) {
 		n += ".0"
 	}
 	return n, nil
