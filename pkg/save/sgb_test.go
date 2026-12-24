@@ -242,6 +242,7 @@ func TestSGBRefusesDamagedFiles(t *testing.T) {
 	}
 	army := slices.Concat([]byte("YUKRDATA"), words(1), sized(party), sized(words(0, 0)), sized())
 	crowded := slices.Concat([]byte("YUKRDATA"), words(1), sized(words(0)), sized(sized(many), words(0)), sized())
+	loaded := slices.Concat([]byte("YUKRDATA"), words(1), sized(words(0)), sized(words(0, 1<<20+1), make([]byte, 4<<20+4)), sized())
 	for _, c := range []struct {
 		name string
 		data []byte
@@ -258,9 +259,12 @@ func TestSGBRefusesDamagedFiles(t *testing.T) {
 		{"personagens negativos", patched(16, -1), "personagens"},
 		{"personagem negativo", patched(20, -1), "personagem 1"},
 		{"personagem curto", patched(20, 35), "personagem 1"},
+		{"personagem que entra no bloco 2", patched(216, 60), "personagem 2"},
 		{"switches negativos", patched(block2+4, -1), "switches"},
 		{"variáveis demais", patched(block2+4+4+4, 1<<30), "variáveis"},
+		{"variáveis que entram no bloco 3", patched(block2+12, 5), "variáveis"},
 		{"switches demais", crowded, "switches"},
+		{"variáveis bem formadas demais", loaded, "variáveis"},
 		{"outra assinatura", append([]byte("YUKRDATB"), data[8:]...), "cabeçalho"},
 	} {
 		if _, err := Decode("Save_00.sgs", c.data, &gamedb.DB{}); err == nil || !strings.Contains(err.Error(), c.want) {
