@@ -73,6 +73,10 @@ func palworldHeader(data []byte) (palSizes, error) {
 	if max(h.gvas, h.packed) > maxPalworld {
 		return h, errPalTooLarge
 	}
+	// Um tamanho falso reservaria memória que os dados não podem preencher.
+	if mark == palZlib && (int(h.packed)/zlibRatio > len(body) || h.gvas/zlibRatio > h.packed) {
+		return h, fmt.Errorf("%w: %w", errPalDamaged, errPalSize)
+	}
 	return h, nil
 }
 
@@ -106,7 +110,7 @@ func openPalworld(data []byte, box container, budget *int) (Document, error) {
 	case p.kind == palDouble:
 		p.gvas, err = inflateTwice(body, size, int(h.packed))
 	default:
-		p.gvas, err = inflateExact(bytes.NewReader(body), len(body), size)
+		p.gvas, err = inflateExact(bytes.NewReader(body), size)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errPalDamaged, err)
@@ -128,11 +132,8 @@ type byteReader interface {
 	io.ByteReader
 }
 
-// inflateExact abre um zlib de packed bytes que ocupa r inteiro e dá exatamente size.
-func inflateExact(r byteReader, packed, size int) ([]byte, error) {
-	if size/zlibRatio > packed {
-		return nil, errPalSize
-	}
+// inflateExact abre um zlib que ocupa r inteiro e dá exatamente size bytes.
+func inflateExact(r byteReader, size int) ([]byte, error) {
 	z, err := zlib.NewReader(r)
 	if err != nil {
 		return nil, err
@@ -157,16 +158,13 @@ func inflateExact(r byteReader, packed, size int) ([]byte, error) {
 
 // inflateTwice abre o zlib de fora aos poucos, sem guardar o que ele dá.
 func inflateTwice(data []byte, size, packed int) ([]byte, error) {
-	if packed/zlibRatio > len(data) {
-		return nil, errPalSize
-	}
 	src := bytes.NewReader(data)
 	z, err := zlib.NewReader(src)
 	if err != nil {
 		return nil, err
 	}
 	counted := &countingReader{r: z}
-	out, err := inflateExact(bufio.NewReader(counted), packed, size)
+	out, err := inflateExact(bufio.NewReader(counted), size)
 	if err == nil && (counted.n != packed || src.Len() != 0) {
 		err = errPalSize
 	}

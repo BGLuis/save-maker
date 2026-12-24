@@ -186,6 +186,7 @@ func TestPalworldErrorsAreClear(t *testing.T) {
 		"PlM cortado":             {oodle[:len(oodle)-9], "truncado"},
 		"só o cabeçalho":          {two[:12], "truncado"},
 		"bytes a mais":            {append(slices.Clip(two), 0), "corrompido"},
+		"byte a mais contado":     {palFile("PlZ", '1', len(sample), len(one)-12+1, append(slices.Clip(one[12:]), 0)), "corrompido"},
 		"comprimido menor":        {packed(one, 5), "truncado"},
 		"zlib de dentro":          {packed(two, 5), "corrompido"},
 		"GVAS menor":              {size(one, len(sample)-1), "corrompido"},
@@ -258,11 +259,17 @@ func TestPalworldDetection(t *testing.T) {
 		{"a.json", `{"nom":"PlZ2x 1","gold":5}`, "JSON genérico"},
 		{"a.json", `{"nom":"PlZ2x 1","gold":5,"text":"` + long + `"}`, "JSON genérico"},
 		{"a.ini", "[a]\nb=1\nPlZ2x =5\n", engineGenericINI},
-		{"a.ini", "[a]\nb=1\nPlZ2x^bbbbbb=5\n", engineGenericINI}, // dá alguns bytes ao descomprimir
+		{"a.ini", "[a]\nb=1\nPlZ2x^bbbbbb=5\n", engineGenericINI},  // dá alguns bytes ao descomprimir
+		{"a.ini", "[a]\nb=1\nPlZ2hCZ1!aaaa=5\n", engineGenericINI}, // dá o começo de outro zlib
 		{"a.ini", "[a]\nb=1\nPlZ2x =5\nc=\"" + long + "\"\n", engineGenericINI},
 	} {
 		if d, err := Decode(c[0], []byte(c[1]), db); err != nil || d.Engine() != c[2] {
 			t.Errorf("%.30q, %d bytes: %v", c[1], len(c[1]), err)
+		}
+	}
+	for content, want := range map[string]bool{"\x78\x9c": true, "\x78\x00": false, "\x79\x18": false} {
+		if isPalworld(palFile("PlZ", '2', 100, 100, toZlib([]byte(content)))) != want {
+			t.Errorf("zlib duplo com %x dentro: esperava %v", content, want)
 		}
 	}
 	for _, short := range []string{"PlZ", "12345678PlZ", "12345678PlM"} {
