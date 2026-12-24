@@ -13,7 +13,7 @@ import (
 
 // Backup copia path para path.bak, se path existir.
 func Backup(path string) error {
-	_, err := new(Session).backup(path)
+	_, err := new(Session).target(path)
 	return err
 }
 

@@ -378,3 +378,21 @@ func TestToolImportKeepsItsSource(t *testing.T) {
 		t.Error("o import perdeu um dos arquivos")
 	}
 }
+
+func TestToolImportKeepsWhatTheGameWrote(t *testing.T) {
+	root, path, exported := tlExported(t)
+	h := gameScreen(t, root)
+	h.drop(path)
+	h.Advance(time.Second)
+	h.typeGold("5000")
+	h.Key(ui.Cmd, ui.KeyS)
+	played := strings.Replace(mvBody, "12480", "333", 1)
+	write(t, path, played)
+	h.a.screen = gameView
+	h.Frame()
+	h.tlImport(exported, path)
+	h.has("Save importado", "O anterior ficou na cópia .bak.bak.")
+	if string(read(t, path+".bak")) != mvBody || string(read(t, path+".bak.bak")) != played || gold(t, path) != 777 {
+		t.Error("o import perdeu o original ou o progresso do jogo")
+	}
+}

@@ -268,8 +268,9 @@ func (f *File) Dirty() bool { return f.dirty }
 
 // Save grava em dst, ou no arquivo de origem se dst for vazio. O arquivo
 // existente é copiado para .bak na primeira gravação da sessão, para que o
-// backup continue sendo a versão anterior às edições. Se o .bak for um arquivo
-// desta sessão, a cópia ganha outro nome; Backup diz qual.
+// backup continue sendo a versão anterior às edições. O que outro programa gravar lá
+// depois também é copiado. Se o .bak for um arquivo desta sessão, a cópia ganha outro
+// nome; Backup diz qual.
 func (f *File) Save(dst string) error {
 	if dst == "" {
 		dst = f.Path

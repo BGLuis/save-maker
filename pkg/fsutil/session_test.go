@@ -145,3 +145,113 @@ func TestSessionKnowsTheTargetByAnotherPath(t *testing.T) {
 	s.must(t, filepath.Join(short, "a.json"), "dois", "")
 	holds(t, dir, map[string]string{"a.json": "dois", "a.json.bak": "original"})
 }
+
+// O jogo pode gravar no meio da sessão: o progresso dele ganha uma cópia, e o .bak
+// continua com o original.
+func TestSessionCopiesWhatAnotherProgramWrote(t *testing.T) {
+	for name, between := range map[string]bool{"no mesmo arquivo": false, "depois de ir a outro": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := put(t, filepath.Join(dir, "a.json"), "original")
+			want := map[string]string{"a.json": "quatro", "a.json.bak": "original", "a.json.bak.bak": "do jogo"}
+			var s Session
+			s.Keep(path)
+			s.must(t, path, "um", path+".bak")
+			if between {
+				s.must(t, filepath.Join(dir, "b.json"), "dois", "")
+				want["b.json"] = "dois"
+			}
+			put(t, path, "do jogo")
+			s.must(t, path, "três", path+".bak.bak")
+			s.must(t, path, "quatro", "")
+			holds(t, dir, want)
+		})
+	}
+}
+
+func TestSessionRetryAfterAnotherProgramWrote(t *testing.T) {
+	for name, c := range map[string]struct {
+		before, backup string
+		want           map[string]string
+	}{
+		"destino que existia": {"original", ".bak.bak", map[string]string{"a.json": "novo", "a.json.bak": "original", "a.json.bak.bak": "do jogo"}},
+		"destino novo":        {"", ".bak", map[string]string{"a.json": "novo", "a.json.bak": "do jogo"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "a.json")
+			if c.before != "" {
+				put(t, path, c.before)
+			}
+			var s Session
+			if _, err := s.target(path); err != nil {
+				t.Fatal(err)
+			}
+			put(t, path, "do jogo")
+			s.must(t, path, "novo", path+c.backup)
+			holds(t, dir, c.want)
+		})
+	}
+}
+
+// Se antes da nova tentativa o destino sumiu, ou voltou ao que a sessão gravou, a cópia
+// da tentativa que falhou não é do conteúdo trocado.
+func TestSessionRetryWithNothingToCopy(t *testing.T) {
+	path := put(t, filepath.Join(t.TempDir(), "a.json"), "original")
+	var s Session
+	s.must(t, path, "um", path+".bak")
+	for _, change := range []func(){func() { os.Remove(path) }, func() { put(t, path, "um") }} {
+		put(t, path, "do jogo")
+		if _, err := s.target(path); err != nil {
+			t.Fatal(err)
+		}
+		change()
+		s.must(t, path, "um", "")
+	}
+}
+
+func TestSessionRetryThroughALink(t *testing.T) {
+	dir := t.TempDir()
+	path, short := put(t, filepath.Join(dir, "a.json"), "original"), filepath.Join(dir, "b.json")
+	link(t, os.Symlink, path, short)
+	var s Session
+	if _, err := s.target(short); err != nil {
+		t.Fatal(err)
+	}
+	s.must(t, short, "novo", short+".bak")
+	holds(t, dir, map[string]string{"a.json": "original", "b.json": "novo", "b.json.bak": "original"})
+}
+
+// A cópia troca o link por onde o arquivo foi aberto, e ele continua protegido.
+func TestSessionKeepsTheFileBehindAReplacedLink(t *testing.T) {
+	dir := t.TempDir()
+	path, other := put(t, filepath.Join(dir, "a.json"), "a"), put(t, filepath.Join(dir, "x.json"), "x")
+	opened := put(t, other+".bak", "original")
+	link(t, os.Symlink, opened, path+".bak")
+	var s Session
+	s.Keep(path + ".bak")
+	s.must(t, path, "um", path+".bak")
+	s.must(t, other, "dois", other+".bak.bak")
+	holds(t, dir, map[string]string{"a.json": "um", "a.json.bak": "a", "x.json": "dois", "x.json.bak": "original", "x.json.bak.bak": "x"})
+}
+
+func TestSessionSkipsABrokenLinkInTheNextName(t *testing.T) {
+	path := put(t, filepath.Join(t.TempDir(), "a.json"), "estragado")
+	opened := put(t, path+".bak", "original")
+	link(t, os.Symlink, path+".falta", path+".bak.bak")
+	var s Session
+	s.Keep(opened)
+	s.must(t, path, "novo", path+".bak.bak.bak")
+}
+
+// A cópia de uma gravação que falhou só serve enquanto guardar o mesmo conteúdo.
+func TestSessionRetryAfterTheCopyWasReplaced(t *testing.T) {
+	path := put(t, filepath.Join(t.TempDir(), "a.json"), "original")
+	var s Session
+	if _, err := s.target(path); err != nil {
+		t.Fatal(err)
+	}
+	put(t, path+".bak", "do jogo")
+	s.must(t, path, "novo", path+".bak.bak")
+	holds(t, filepath.Dir(path), map[string]string{"a.json": "novo", "a.json.bak": "do jogo", "a.json.bak.bak": "original"})
+}

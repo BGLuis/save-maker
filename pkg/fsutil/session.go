@@ -1,24 +1,37 @@
 package fsutil
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 )
 
-// Session grava arquivos com uma cópia do que havia antes. Cada destino é copiado
-// uma vez só, antes da primeira gravação, e a cópia nunca cai sobre um arquivo que a
-// sessão abriu, gravou ou copiou: ele pode ser o único com o original.
+// Session grava arquivos com uma cópia do que havia antes. O que já estava num destino
+// é copiado uma vez só; o que a própria sessão gravou, nunca, e o que outro programa
+// gravou lá depois ganha a sua cópia. Nenhuma cai sobre um arquivo que a sessão abriu,
+// gravou ou copiou: ele pode ser o único com o original.
 type Session struct {
 	own     []string
 	targets []target
 }
 
-type target struct{ path, backup string }
+type target struct {
+	path, backup string
+	written      [sha256.Size]byte // o conteúdo que a sessão deixou em path
+}
 
-// Keep protege path das próximas cópias.
-func (s *Session) Keep(path string) { s.own = append(s.own, path) }
+// Keep protege das próximas cópias o arquivo path. Resolve os links já, porque uma
+// cópia pode trocar o link.
+func (s *Session) Keep(path string) {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	s.own = append(s.own, path)
+}
 
 // Write grava data em path. Devolve o nome da cópia que guarda o conteúdo trocado,
 // vazio se nenhuma guarda: path não existia, ou o conteúdo era desta sessão.
@@ -31,40 +44,48 @@ func (s *Session) Write(path string, data []byte) (string, error) {
 		return "", err
 	}
 	backup := t.backup
-	t.backup = ""
+	t.backup, t.written = "", sha256.Sum256(data)
 	return backup, nil
 }
 
-// target copia path se ainda não for um destino da sessão. Fica anotado antes da
-// gravação: se ela falhar, a nova tentativa usa a mesma cópia.
+// target copia path, a menos que ele tenha o que a sessão gravou ou o que já está na
+// cópia de uma gravação que falhou.
 func (s *Session) target(path string) (*target, error) {
 	i := slices.IndexFunc(s.targets, func(t target) bool { return t.path == path || stands(path, t.path) })
 	if i < 0 {
-		backup, err := s.backup(path)
-		if err != nil {
-			return nil, err
-		}
-		s.own = append(s.own, path, backup)
-		i, s.targets = len(s.targets), append(s.targets, target{path, backup})
+		s.own = append(s.own, path)
+		i, s.targets = len(s.targets), append(s.targets, target{path: path})
 	}
-	return &s.targets[i], nil
+	t := &s.targets[i]
+	data, err := os.ReadFile(path)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		return nil, err
+	}
+	if missing || sha256.Sum256(data) == t.written {
+		t.backup = ""
+		return t, nil
+	}
+	if copied, err := os.ReadFile(t.backup); err == nil && bytes.Equal(copied, data) {
+		return t, nil
+	}
+	if t.backup, err = s.backup(path, data); err != nil {
+		return nil, err
+	}
+	s.own = append(s.own, t.backup)
+	return t, nil
 }
 
-// backup copia path, se existir, para path.bak ou, se esse for da sessão, para o
+// backup grava data, o conteúdo de path, em path.bak ou, se esse for da sessão, no
 // primeiro nome livre com mais um .bak no fim.
-func (s *Session) backup(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
+func (s *Session) backup(path string, data []byte) (string, error) {
 	name := path + ".bak"
 	if !stands(name, path) && slices.ContainsFunc(s.own, func(own string) bool { return stands(name, own) }) {
-		for err == nil {
+		for {
 			name += ".bak"
-			_, err = os.Lstat(name)
+			if _, err := os.Lstat(name); err != nil {
+				break
+			}
 		}
 	}
 	if err := WriteAtomic(name, data); err != nil {
