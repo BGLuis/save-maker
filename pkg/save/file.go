@@ -113,6 +113,9 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		if jsonEngine != "" {
 			return false
 		}
+		if doc, docErr = openAC(data, box); !errors.Is(docErr, errNotAC) {
+			return true
+		}
 		if doc, docErr = openGodot(data, box); !errors.Is(docErr, godot.ErrNotGodot) {
 			return true
 		}
@@ -364,6 +367,9 @@ func (f *File) Export() []byte {
 		return ojson.MarshalIndent(out)
 	}
 	if t, ok := f.Doc.(Tree); ok {
+		if d, ok := t.(*acDoc); ok {
+			t = d.withoutLists()
+		}
 		out.Set("format", "tree")
 		out.Set("engine", f.Doc.Engine())
 		out.Set("data", treeJSON(t, nil, Node{Kind: "object"}))

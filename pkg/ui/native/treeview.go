@@ -417,7 +417,7 @@ func (a *app) inspector(c *ui.Context, p palette) {
 	n, path := t.rows[at].node, t.path(at)
 	var draft *nodeDraft
 	if len(path) > 0 && editable(n) {
-		draft = t.draftOf(path, n)
+		draft = t.draftOf(d, path, n)
 	}
 	_, height := c.Size()
 	ui.Column(c).Shrink(0).Padding(16, 16, 8, 16).Gap(4).Children(func() {
@@ -439,7 +439,11 @@ func (a *app) inspector(c *ui.Context, p palette) {
 			}
 			line("Tipo", typeName(n), p.goldText)
 			if len(path) > 0 && !container(n) {
-				if was, ok := t.originalOf(path); ok {
+				shape := ""
+				if draft != nil {
+					shape = draft.shape
+				}
+				if was, ok := t.originalOf(path, shape); ok {
 					line("Valor original", shownText(was, 200), p.text)
 				}
 			}

@@ -39,6 +39,7 @@ type treeState struct {
 	original                      *pristine
 	originalParent                string
 	originalNodes                 []save.Node
+	originalShape                 string
 	originalWatched               bool
 }
 
@@ -59,6 +60,7 @@ type treeRow struct {
 // nodeDraft é o que foi digitado num nó. text diferente de base está por aplicar.
 type nodeDraft struct {
 	path                []string
+	list, shape         string // de um item de lista: id do texto que o guarda e a forma da lista
 	text, base, problem string
 
 	checked    string
@@ -255,18 +257,48 @@ func (a *app) showNode(path []string) {
 }
 
 // draftOf devolve o que foi digitado no nó, criando-o com o valor atual.
-func (t *treeState) draftOf(path []string, n save.Node) *nodeDraft {
+func (t *treeState) draftOf(d *openSave, path []string, n save.Node) *nodeDraft {
 	id := pathID(path)
 	e := t.drafts[id]
 	if e == nil {
 		e = &nodeDraft{path: path, text: n.Value, base: n.Value}
+		e.list, e.shape = listOf(d.f.Doc, path)
 		t.drafts[id] = e
 	}
 	return e
 }
 
+// listOf devolve o id do texto que guarda o item em path e a forma da lista dele, ou
+// vazio se path não for um item.
+func listOf(doc save.Document, path []string) (list, shape string) {
+	tree, ok := doc.(save.ListTree)
+	if !ok {
+		return "", ""
+	}
+	text, shape := tree.ListText(path)
+	return pathID(text), shape
+}
+
+// clashes informa se o texto inteiro de uma lista e um item dela foram mudados juntos.
+// Aplicar um muda o que o outro significa: o segundo 40 da lista pode virar outro.
+func (t *treeState) clashes(e *nodeDraft) bool {
+	if e.text == e.base {
+		return false
+	}
+	id := pathID(e.path)
+	for otherID, o := range t.drafts {
+		if o.text != o.base && (o.list == id || e.list == otherID) {
+			return true
+		}
+	}
+	return false
+}
+
 // validate devolve por que o texto não pode ser aplicado, ou "".
 func (e *nodeDraft) validate(d *openSave) string {
+	if d.nodes.clashes(e) {
+		return "O texto inteiro desta lista e um item dela foram mudados juntos. Reverta um dos dois."
+	}
 	if !e.valid || e.checked != e.text || e.checkedRev != d.rev {
 		e.valid, e.checked, e.checkedRev, e.problem = true, e.text, d.rev, ""
 		if e.text != e.base {
@@ -344,6 +376,12 @@ func (t *treeState) sync(d *openSave) {
 		n, ok := t.node(d, e.path)
 		if e.text == e.base || !ok || !editable(n) || n.Value != e.base {
 			delete(t.drafts, id)
+			continue
+		}
+		// Desfazer ou refazer a edição do texto pode pôr outro item na mesma chave. Em caso
+		// de dúvida, perder o que foi digitado é melhor que gravar no item errado.
+		if _, shape := listOf(d.f.Doc, e.path); shape != e.shape {
+			delete(t.drafts, id)
 		}
 	}
 }
@@ -390,8 +428,9 @@ func (t *treeState) fetchOriginal(d *openSave) {
 	}()
 }
 
-// originalOf é o valor do nó ao abrir o save; false se não se sabe.
-func (t *treeState) originalOf(path []string) (string, bool) {
+// originalOf é o valor do nó ao abrir o save; false se não se sabe. shape é a forma atual
+// da lista, se o nó for um item: com outra, a chave era de outro item.
+func (t *treeState) originalOf(path []string, shape string) (string, bool) {
 	select {
 	case <-t.original.ready:
 	default:
@@ -408,9 +447,10 @@ func (t *treeState) originalOf(path []string) (string, bool) {
 			return "", false
 		}
 		t.originalParent, t.originalNodes = id, nodes
+		_, t.originalShape = listOf(t.original.doc, path)
 	}
 	i := childIndex(t.originalNodes, path[len(path)-1])
-	if i < 0 || container(t.originalNodes[i]) {
+	if i < 0 || container(t.originalNodes[i]) || shape != t.originalShape {
 		return "", false
 	}
 	return t.originalNodes[i].Value, true

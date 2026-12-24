@@ -392,6 +392,14 @@ func (f *File) locate(path []string) (*object, error) {
 	return o, nil
 }
 
+// RootClass é o nome da classe do objeto raiz, ou vazio se ele não for de uma classe.
+func (f *File) RootClass() string {
+	if root := f.messages[0].root; root.kind == isClass {
+		return root.class.name
+	}
+	return ""
+}
+
 // Children lista os filhos do nó em path.
 func (f *File) Children(path []string) ([]Node, error) {
 	o, err := f.locate(path)
