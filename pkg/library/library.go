@@ -292,7 +292,13 @@ func slotOf(name string) (int, bool) {
 
 // Slots lista os saves de um jogo pela ordem do número.
 func Slots(gameDir string) []Slot {
-	dirs := []string{gameDir, filepath.Join(gameDir, "www"), filepath.Join(gameDir, "Resources")}
+	dirs := []string{gameDir, filepath.Join(gameDir, "www")}
+	top, _ := os.ReadDir(gameDir)
+	for _, e := range top {
+		if strings.EqualFold(e.Name(), "Resources") {
+			dirs = append(dirs, filepath.Join(gameDir, e.Name()))
+		}
+	}
 	for _, base := range slices.Clone(dirs) {
 		entries, _ := os.ReadDir(base)
 		for _, e := range entries {

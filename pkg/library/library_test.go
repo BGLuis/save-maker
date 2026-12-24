@@ -141,6 +141,13 @@ func TestSlotsOfPixelGameMakerMV(t *testing.T) {
 	if got := GameDir(dir); got != root {
 		t.Errorf("raiz %s", got)
 	}
+	// O GameDir sobe da pasta com qualquer grafia, então a lista precisa achá-la também.
+	for _, name := range []string{"play_1.json", "file2.rpgsave"} {
+		save := touch(t, filepath.Join(t.TempDir(), "jogo", "resources", "save", name), "x")
+		if got := Slots(GameDir(filepath.Dir(save))); len(got) != 1 || got[0].Path != save {
+			t.Errorf("%s em minúsculas: %+v", name, got)
+		}
+	}
 	// No macOS, Contents/Resources é a pasta de dados de qualquer jogo.
 	if got, want := GameDir(filepath.Join(root, "Contents", "Resources", "save")), filepath.Join(root, "Contents", "Resources"); got != want {
 		t.Errorf("raiz %s, esperava %s", got, want)
