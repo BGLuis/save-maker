@@ -2,6 +2,7 @@ package save
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/pbkdf2"
 	"crypto/sha1"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -291,6 +293,92 @@ func TestES3ExportRecordsTheCipherWithoutThePassword(t *testing.T) {
 	// Um JSON do próprio jogo pode ter essa chave.
 	if _, err := Import([]byte(`{"encrypted":true,"gold":1}`), "none"); err != nil {
 		t.Error(err)
+	}
+}
+
+// Pedir uma senha que não existe esconderia o defeito do arquivo.
+func TestES3DamageIsNotTakenForACipher(t *testing.T) {
+	src := []byte(readES3(t))
+	// Múltiplos de 16, como um save cifrado, e que não são UTF-8.
+	cutLetter := append([]byte(`{"n":{"__type":"string","value":"`), bytes.Repeat([]byte("a"), 30)...)
+	cutLetter = append(cutLetter, "ç"[0])
+	zipped := wrapIn(t, "gzip", src)
+	badZip := zipOf(t, archived{"a.txt", "x"}, archived{"b.txt", "yy"})
+	badZip = append(badZip[:60:60], bytes.Repeat([]byte{0xFF}, 20)...)
+	for name, c := range map[string]struct {
+		data []byte
+		want string
+	}{
+		"JSON cortado numa letra": {cutLetter, "danificado"},
+		"idem, com BOM e recuo":   {slices.Concat([]byte("\xEF\xBB\xBF{\r\n\t \r\n\t\t   "), cutLetter[1:33], cutLetter[63:]), "danificado"},
+		"gzip com lixo":           {append(bytes.Clone(zipped[:10]), bytes.Repeat([]byte{0xFF}, 38)...), "danificado"},
+		"começo de um gzip":       {zipped[:32], "danificado"},
+		"ZIP danificado":          {badZip, "ZIP"},
+		"zeros":                   {make([]byte, 64), "não é JSON nem gzip"},
+	} {
+		if len(c.data)%16 != 0 || len(c.data) < 32 {
+			t.Fatalf("%s: %d bytes não passam por um save cifrado", name, len(c.data))
+		}
+		for _, password := range []string{"", testPassword} {
+			_, err := DecodeWithPassword("SaveFile.es3", c.data, password, &gamedb.DB{})
+			if err == nil || errors.Is(err, ErrPassword) || errors.Is(err, ErrWrongPassword) || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s, senha %q: %v", name, password, err)
+			}
+			if c.want == "danificado" && strings.Contains(err.Error(), "não é JSON") {
+				t.Errorf("%s: a mensagem nega o que o arquivo é: %v", name, err)
+			}
+		}
+	}
+}
+
+// Poucos KB cifrados podem se expandir sem fim. A soma errada fica depois do limite:
+// só a encontra quem descomprime tudo.
+func TestES3GzipInsideTheCipherIsBounded(t *testing.T) {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	chunk := make([]byte, 1<<20)
+	for range maxLayer/len(chunk) + 1 {
+		w.Write(chunk)
+	}
+	w.Close()
+	bomb := buf.Bytes()
+	bomb[len(bomb)-6] ^= 1
+	if _, err := DecodeWithPassword("a.es3", lockES3(t, testPassword, bomb), testPassword, nil); err != errTooLarge {
+		t.Error(err)
+	}
+}
+
+// Gravar cria SaveFile.es3.bak, que também precisa abrir quando o save tem senha.
+func TestES3PasswordBackupOpens(t *testing.T) {
+	src := readES3(t)
+	f := unlockES3(t, writeES3(t, lockES3(t, testPassword, []byte(src))))
+	mustEdit(t, f, func(d Document) error { return d.SetGold(9999) })
+	if err := f.Save(""); err != nil {
+		t.Fatal(err)
+	}
+	backup := f.Path + ".bak"
+	if _, err := Open(backup); !errors.Is(err, ErrPassword) {
+		t.Fatalf("sem senha: %v", err)
+	}
+	if err := CheckImportTarget(backup); err == nil {
+		t.Error("o import trocaria a cópia com senha por um save sem ela")
+	}
+	f = unlockES3(t, backup)
+	if plain(t, f.Doc) != src {
+		t.Error("a cópia não é o save de antes da edição")
+	}
+	// Gravar a própria cópia cria outra, com mais um .bak no nome.
+	if err := f.Save(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(backup + ".bak"); !errors.Is(err, ErrPassword) {
+		t.Errorf("cópia da cópia: %v", err)
+	}
+	// Sem senha, a cópia abre como antes.
+	for text, engine := range map[string]string{src: engineES3, `{"version":2}`: "JSON genérico"} {
+		if got := decodeES3(t, "SaveFile.es3.bak", text).Engine(); got != engine {
+			t.Errorf("%q, esperava %q", got, engine)
+		}
 	}
 }
 

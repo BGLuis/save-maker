@@ -76,7 +76,7 @@ func DecodeWithPassword(name string, data []byte, password string, db *gamedb.DB
 	budget := maxInflated
 	doc, err := decode(name, data, nil, &budget, db)
 	// Os bytes cifrados às vezes parecem outro formato, danificado.
-	if err != nil && encrypted && strings.EqualFold(filepath.Ext(name), ".es3") {
+	if err != nil && encrypted && IsES3Name(name) {
 		return nil, ErrPassword
 	}
 	return doc, err
@@ -163,9 +163,11 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		return nil, gvas.ErrWrapped
 	case err == errNotJSON && ext == ".sav":
 		return nil, wolf.ErrNotSave
-	case err == errNotJSON && ext == ".es3" && es3Encrypted(data):
+	case err == errNotJSON && IsES3Name(name) && es3Encrypted(data):
 		return nil, errES3Packed
-	case err == errNotJSON && ext == ".es3":
+	case err == errNotJSON && IsES3Name(name) && es3Start(data):
+		return nil, errES3Broken
+	case err == errNotJSON && IsES3Name(name):
 		return nil, errES3Unreadable
 	case err == errNotJSON && ext == ".ini":
 		return nil, errNotINI

@@ -9,6 +9,7 @@ import (
 	"crypto/sha1"
 	"errors"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -20,7 +21,8 @@ var (
 	ErrWrongPassword = errors.New("a senha está errada ou o começo do arquivo está danificado")
 
 	errES3Damaged    = errors.New("a senha parece certa, mas o arquivo está danificado ou foi cortado")
-	errES3Unreadable = errors.New("o conteúdo não é JSON nem gzip, e o tamanho não é o de um save do Easy Save 3 criptografado: o arquivo pode ter sido cortado")
+	errES3Broken     = errors.New("o arquivo começa como JSON ou gzip, mas não se lê como um save do Easy Save 3: pode estar danificado ou ter sido cortado")
+	errES3Unreadable = errors.New("o conteúdo não é JSON nem gzip: o arquivo não é um save do Easy Save 3, está danificado ou foi cortado")
 	errES3Packed     = errors.New("o save do Easy Save 3 parece criptografado com senha: tire-o do pacote para abri-lo")
 	errES3Import     = errors.New("este JSON saiu de um save com senha, e o import o gravaria sem ela, o que o jogo não leria: edite o próprio save")
 	errImportTarget  = errors.New("o save no destino tem senha, e o import gravaria outro sem ela, o que o jogo não leria: escolha outro nome ou edite o próprio save")
@@ -68,10 +70,21 @@ func (l *es3Lock) decrypt(body []byte) (text []byte, ok bool) {
 var gzipHeader = []byte{0x1F, 0x8B, 8}
 
 // es3Encrypted informa se data pode ser um save cifrado. O formato não tem
-// assinatura: resta o que ele não é.
+// assinatura: resta o que ele não é. Os cabeçalhos curtos de outros formatos, como o
+// de dois bytes do zlib, ficam de fora, porque um IV sorteado pode repeti-los. O mesmo
+// ocorre com {", mas um JSON danificado é mais comum que um IV em 33 mil.
 func es3Encrypted(data []byte) bool {
 	return len(data) >= 2*aes.BlockSize && len(data)%aes.BlockSize == 0 && !utf8.Valid(data) &&
-		!bytes.HasPrefix(data, gzipHeader) && !bytes.HasPrefix(data, []byte("PK\x03\x04"))
+		!es3Start(data) && !bytes.HasPrefix(data, []byte("PK\x03\x04"))
+}
+
+// IsES3Name informa se name é o de um save do Easy Save 3 ou de uma cópia .bak dele.
+func IsES3Name(name string) bool {
+	name = strings.ToLower(name)
+	for strings.HasSuffix(name, ".bak") {
+		name = strings.TrimSuffix(name, ".bak")
+	}
+	return strings.HasSuffix(name, ".es3")
 }
 
 // openLockedES3 abre um save cifrado, que dentro da cifra pode estar em gzip.
@@ -113,7 +126,7 @@ func openLockedES3(data []byte, password string) (Document, error) {
 	return doc, nil
 }
 
-// es3Start informa se o texto decifrado começa como um save. Só o "{" não basta:
+// es3Start informa se o texto começa como um save sem cifra. Só o "{" não basta:
 // uma senha errada em 256 o acerta.
 func es3Start(text []byte) bool {
 	if bytes.HasPrefix(text, gzipHeader) {
@@ -123,8 +136,9 @@ func es3Start(text []byte) bool {
 	return s.next('{') && (s.next('"') || s.next('}'))
 }
 
-// CheckImportTarget recusa um destino que guarda um save com senha: o que o Import
-// gera não a tem.
+// CheckImportTarget recusa um destino .es3, ou a cópia .bak de um, que guarda um save
+// com senha: o que o Import gera não a tem. Com outra extensão, nada diz que o arquivo
+// é um save cifrado, e o destino é aceito.
 func CheckImportTarget(path string) error {
 	if _, err := Open(path); errors.Is(err, ErrPassword) {
 		return errImportTarget
