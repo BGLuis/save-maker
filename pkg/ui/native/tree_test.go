@@ -166,6 +166,32 @@ func TestTreeDraftsStayPerNodeAndSaveTogether(t *testing.T) {
 	}
 }
 
+// O XML do Adventure Creator guarda 1 em um campo decimal: o tipo mostrado precisa dizer
+// que ele aceita 1.5, e digitar de novo o valor mostrado não é uma edição.
+func TestTreeShowsAWholeDecimalAsDecimal(t *testing.T) {
+	const original = "XML<SaveData><mainData><timeScale>1</timeScale><currentPlayerID>1</currentPlayerID></mainData></SaveData>"
+	path := write(t, filepath.Join(t.TempDir(), "jogo_0.save"), original)
+	h := openTree(t, path)
+	h.pick("principal", "mainData", "currentPlayerID")
+	h.has("Número (inteiro)")
+	h.pick("principal", "mainData", "timeScale")
+	h.has("Número (decimal)", "1.0")
+	h.typeValue("1.0")
+	if h.a.doc.nodes.typed() {
+		t.Error("o valor original digitado de novo ficou por aplicar")
+	}
+	for _, value := range []string{"1", "1.5", "2"} {
+		h.typeValue(value)
+		h.Key(ui.Cmd, ui.KeyS)
+		if got, want := string(read(t, path)), strings.Replace(original, "<timeScale>1<", "<timeScale>"+value+"<", 1); got != want {
+			t.Errorf("%s gravado como %s", value, got)
+		}
+		if value == "1" && h.a.doc.f.CanUndo() {
+			t.Error("1 no lugar de 1.0 contou como edição")
+		}
+	}
+}
+
 // No Adventure Creator, o texto de uma lista e os itens dela são o mesmo dado, e "40 (2)"
 // é o segundo 40 do texto atual: com os dois por aplicar, não dá para saber qual vale.
 func TestTreeListTextAndItemDoNotMix(t *testing.T) {

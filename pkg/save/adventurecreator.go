@@ -86,6 +86,9 @@ type acFormat struct {
 	isMain func(acContent) bool
 	// manyScenes marca o formato que grava uma parte por cena, em vez de uma lista.
 	manyScenes bool
+	// owns informa se um erro de open, em um arquivo com o prefixo, é de um save danificado
+	// do Adventure Creator, e não de outro arquivo que começa igual.
+	owns func(error) bool
 }
 
 var acFormats = []*acFormat{
@@ -95,6 +98,9 @@ var acFormats = []*acFormat{
 	}},
 	{name: "JSON", prefix: "Json", size: jsonSize, open: openACJSON, manyScenes: true, isMain: func(c acContent) bool {
 		return c.(acJSON).root.Object("mainData") != nil
+	}},
+	{name: "XML", prefix: "XML", size: xmlSize, open: openACXML, owns: func(err error) bool { return err != errACXMLRoot }, isMain: func(c acContent) bool {
+		return c.(*xmlDoc).root.name != acXMLScenes
 	}},
 }
 
@@ -134,6 +140,9 @@ func (d *acDoc) restore(data []byte) error {
 			continue
 		}
 		main, err := f.open(data[start:end])
+		if err != nil && f.owns != nil && f.owns(err) {
+			return fmt.Errorf("o save do Adventure Creator está danificado na parte principal: %w", err)
+		}
 		if err != nil || !f.isMain(main) {
 			continue
 		}
