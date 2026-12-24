@@ -200,6 +200,8 @@ func TestPalworldErrorsAreClear(t *testing.T) {
 		"sem GVAS":                {plz('1', []byte("um texto qualquer")), "não guarda um GVAS"},
 		"outro fluxo da Oodle":    {change(oodle, 13, 6), "não é suportada: fluxo do tipo 6"},
 		"tamanho falso no limite": {size(two, maxPalworld), "corrompido"},
+		"dois tamanhos falsos":    {packed(size(two, maxPalworld), 100<<20), "corrompido"},
+		"zlib de dentro enorme":   {packed(two, maxPalworld+1), "512 MB"},
 	} {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
@@ -247,6 +249,25 @@ func TestPalworldDetection(t *testing.T) {
 	for _, text := range []string{`{"aaaaaaPlZ1":1,"gold":5}`, `{"aaaaaaPlM1":1,"gold":5}`, `{"aaaaaaPlZ2x":1,"gold":5}`} {
 		if d, err := Decode("a.sav", []byte(text), db); err != nil || d.Engine() != "JSON genérico" {
 			t.Errorf("%s: %v", text, err)
+		}
+	}
+	// "x " e "x^" também são o começo de um zlib. No INI, as quebras de linha ainda formam
+	// tamanhos abaixo do limite.
+	long := strings.Repeat("a", 200<<10)
+	for _, c := range [][3]string{
+		{"a.json", `{"nom":"PlZ2x 1","gold":5}`, "JSON genérico"},
+		{"a.json", `{"nom":"PlZ2x 1","gold":5,"text":"` + long + `"}`, "JSON genérico"},
+		{"a.ini", "[a]\nb=1\nPlZ2x =5\n", engineGenericINI},
+		{"a.ini", "[a]\nb=1\nPlZ2x^bbbbbb=5\n", engineGenericINI}, // dá alguns bytes ao descomprimir
+		{"a.ini", "[a]\nb=1\nPlZ2x =5\nc=\"" + long + "\"\n", engineGenericINI},
+	} {
+		if d, err := Decode(c[0], []byte(c[1]), db); err != nil || d.Engine() != c[2] {
+			t.Errorf("%.30q, %d bytes: %v", c[1], len(c[1]), err)
+		}
+	}
+	for _, short := range []string{"PlZ", "12345678PlZ", "12345678PlM"} {
+		if _, err := Decode("a.sav", []byte(short), db); !errors.Is(err, wolf.ErrNotSave) {
+			t.Errorf("%q: %v", short, err)
 		}
 	}
 	if _, err := Decode("a.sav", []byte("\x00\x10\x00\x00\x00\x08\x00\x00PlX1 outro formato"), db); !errors.Is(err, wolf.ErrNotSave) {

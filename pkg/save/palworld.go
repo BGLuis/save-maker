@@ -52,7 +52,8 @@ func hasPalworldMark(data []byte) bool {
 	return mark == palZlib || mark == palOodle
 }
 
-// palworldHeader confere o cabeçalho com o arquivo. data precisa ter a marca.
+// palworldHeader confere o cabeçalho com o arquivo. data precisa ter a marca, que
+// também aparece em textos: só o que não dá erro aqui é tratado como Palworld.
 func palworldHeader(data []byte) (palSizes, error) {
 	mark, kind, body := string(data[8:11]), data[11], data[palHeader:]
 	h := palSizes{binary.LittleEndian.Uint32(data), binary.LittleEndian.Uint32(data[4:])}
@@ -62,14 +63,21 @@ func palworldHeader(data []byte) (palSizes, error) {
 			return h, fmt.Errorf("%w: o cabeçalho indica %d bytes comprimidos, e o arquivo tem %d", errPalDamaged, h.packed, len(body))
 		}
 	case kind == palDouble && mark == palZlib:
-		// Aqui o tamanho é o do zlib de dentro.
-		if len(body) < 2 || body[0]&0x0F != 8 || binary.BigEndian.Uint16(body)%31 != 0 {
+		// Aqui o tamanho é o do zlib de dentro, e o que dá para conferir é o começo dele.
+		if inner := unzlib(body, 2); len(inner) < 2 || !zlibHeader(inner) {
 			return h, errPalDamaged
 		}
 	default:
 		return h, fmt.Errorf("o save do Palworld usa uma compressão desconhecida (%s, tipo 0x%02X)", mark, kind)
 	}
+	if max(h.gvas, h.packed) > maxPalworld {
+		return h, errPalTooLarge
+	}
 	return h, nil
+}
+
+func zlibHeader(data []byte) bool {
+	return data[0]&0x0F == 8 && binary.BigEndian.Uint16(data)%31 == 0
 }
 
 func isPalworld(data []byte) bool {
@@ -84,9 +92,6 @@ func openPalworld(data []byte, box container, budget *int) (Document, error) {
 	h, err := palworldHeader(data)
 	if err != nil {
 		return nil, err
-	}
-	if max(h.gvas, h.packed) > maxPalworld {
-		return nil, errPalTooLarge
 	}
 	size := int(h.gvas)
 	if *budget -= size; *budget < 0 {
