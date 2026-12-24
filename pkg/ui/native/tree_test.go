@@ -166,21 +166,61 @@ func TestTreeDraftsStayPerNodeAndSaveTogether(t *testing.T) {
 	}
 }
 
-// No Adventure Creator, o texto de uma lista e os itens dela são o mesmo dado: o que foi
-// digitado nos dois precisa chegar ao arquivo.
-func TestTreeSavesListTextAndItemTogether(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "jogo_0.save")
-	text := `{"mainData":{"runtimeVariablesData":"0:1|1:250"}}||{"sceneNumber":5}`
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
+// No Adventure Creator, o texto de uma lista e os itens dela são o mesmo dado, e "40 (2)"
+// é o segundo 40 do texto atual: com os dois por aplicar, não dá para saber qual vale.
+func TestTreeListTextAndItemDoNotMix(t *testing.T) {
+	const original = `{"mainData":{"inventoryData":"40:1|12:3|40:2|40:4"}}||{"sceneNumber":2}`
+	whole := []string{"principal", "mainData", "inventoryData"}
+	item := []string{"principal", "mainData", "inventoryData (lista)", "40 (2)"}
+	const clash = "foram mudados juntos"
+	for _, c := range []struct {
+		name        string
+		first, last []string
+	}{{"item por último", whole, item}, {"texto por último", item, whole}} {
+		for _, text := range []string{"12:3|40:2|40:4", "12:3"} { // a chave passa a ser de outro item, ou some
+			for _, key := range []ui.Key{ui.KeyS, ui.KeyEnter} {
+				path := write(t, filepath.Join(t.TempDir(), "jogo_0.save"), original)
+				h := openTree(t, path)
+				typed := map[string]string{strings.Join(whole, "."): text, strings.Join(item, "."): "77"}
+				for _, at := range [][]string{c.first, c.last} {
+					h.pick(at...)
+					h.typeValue(typed[strings.Join(at, ".")])
+				}
+				h.Key(ui.Cmd, key)
+				h.Frame()
+				if h.a.doc.f.CanUndo() || string(read(t, path)) != original {
+					t.Fatalf("%s, %q: um dos dois foi aplicado", c.name, text)
+				}
+				if len(h.a.doc.nodes.pending()) != 2 {
+					t.Fatalf("%s, %q: o que foi digitado se perdeu", c.name, text)
+				}
+				for _, at := range [][]string{whole, item} {
+					h.pick(at...)
+					h.has(clash)
+				}
+				// Sem um dos dois, o outro volta a valer.
+				h.pick(whole...)
+				h.click("Reverter")
+				h.pick(item...)
+				if h.HasText(clash) {
+					t.Fatalf("%s: o aviso continuou", c.name)
+				}
+				h.Key(ui.Cmd, ui.KeyS)
+				if got := treeDisk(t, path, whole...); got != "40:1|12:3|40:77|40:4" {
+					t.Errorf("%s: no disco: %s", c.name, got)
+				}
+			}
+		}
 	}
+	// Dois itens da mesma lista não mudam de lugar e são aplicados juntos.
+	path := write(t, filepath.Join(t.TempDir(), "jogo_0.save"), original)
 	h := openTree(t, path)
-	h.pick("principal", "mainData", "runtimeVariablesData")
-	h.typeValue("0:1|1:250|2:7")
-	h.pick("principal", "mainData", "runtimeVariablesData (lista)", "1")
-	h.typeValue("9")
+	h.pick(item...)
+	h.typeValue("77")
+	h.pick("principal", "mainData", "inventoryData (lista)", "12")
+	h.typeValue("8")
 	h.Key(ui.Cmd, ui.KeyS)
-	if got := treeDisk(t, path, "principal", "mainData", "runtimeVariablesData"); got != "0:1|1:9|2:7" {
+	if got := treeDisk(t, path, whole...); got != "40:1|12:8|40:77|40:4" {
 		t.Errorf("no disco: %s", got)
 	}
 }

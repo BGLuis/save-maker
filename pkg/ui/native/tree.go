@@ -59,6 +59,7 @@ type treeRow struct {
 // nodeDraft é o que foi digitado num nó. text diferente de base está por aplicar.
 type nodeDraft struct {
 	path                []string
+	list                string // id do texto que guarda este item de lista, ou vazio
 	text, base, problem string
 
 	checked    string
@@ -255,18 +256,39 @@ func (a *app) showNode(path []string) {
 }
 
 // draftOf devolve o que foi digitado no nó, criando-o com o valor atual.
-func (t *treeState) draftOf(path []string, n save.Node) *nodeDraft {
+func (t *treeState) draftOf(d *openSave, path []string, n save.Node) *nodeDraft {
 	id := pathID(path)
 	e := t.drafts[id]
 	if e == nil {
 		e = &nodeDraft{path: path, text: n.Value, base: n.Value}
+		if tree, ok := d.f.Doc.(save.ListTree); ok {
+			e.list = pathID(tree.ListText(path))
+		}
 		t.drafts[id] = e
 	}
 	return e
 }
 
+// clashes informa se o texto inteiro de uma lista e um item dela foram mudados juntos.
+// Aplicar um muda o que o outro significa: o segundo 40 da lista pode virar outro.
+func (t *treeState) clashes(e *nodeDraft) bool {
+	if e.text == e.base {
+		return false
+	}
+	id := pathID(e.path)
+	for otherID, o := range t.drafts {
+		if o.text != o.base && (o.list == id || e.list == otherID) {
+			return true
+		}
+	}
+	return false
+}
+
 // validate devolve por que o texto não pode ser aplicado, ou "".
 func (e *nodeDraft) validate(d *openSave) string {
+	if d.nodes.clashes(e) {
+		return "O texto inteiro desta lista e um item dela foram mudados juntos. Reverta um dos dois."
+	}
 	if !e.valid || e.checked != e.text || e.checkedRev != d.rev {
 		e.valid, e.checked, e.checkedRev, e.problem = true, e.text, d.rev, ""
 		if e.text != e.base {
@@ -325,10 +347,7 @@ func (t *treeState) check(a *app) bool {
 }
 
 func (t *treeState) store(doc save.Document) error {
-	pending := t.pending()
-	// No Adventure Creator, o texto inteiro de uma lista apagaria a edição de um item dela.
-	slices.SortStableFunc(pending, func(a, b *nodeDraft) int { return len(a.path) - len(b.path) })
-	for _, e := range pending {
+	for _, e := range t.pending() {
 		if err := doc.(save.Tree).SetNode(e.path, e.text); err != nil {
 			return fmt.Errorf("%s: %w", strings.Join(e.path, "."), err)
 		}
