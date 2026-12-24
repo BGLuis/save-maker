@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,7 +22,12 @@ import (
 // Extensions são as extensões de save reconhecidas.
 var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg", ".ini"}
 
-const maxUndo = 30
+const (
+	maxUndo = 30
+	// maxUndoBytes limita o histórico dos saves muito grandes, porque cada edição guarda
+	// uma cópia do save inteiro.
+	maxUndoBytes = 1 << 30
+)
 
 // File é um save aberto, com histórico de edições.
 type File struct {
@@ -192,13 +198,23 @@ func (f *File) Edit(fn func(Document) error) error {
 	if bytes.Equal(before, after) {
 		return nil
 	}
-	f.undo = append(f.undo, before)
-	if len(f.undo) > maxUndo {
-		f.undo = f.undo[1:]
-	}
+	f.undo = trimUndo(append(f.undo, before), maxUndoBytes)
 	f.redo = nil
 	f.dirty = !bytes.Equal(after, f.saved)
 	return nil
+}
+
+// trimUndo descarta os estados mais antigos, mas nunca o último.
+func trimUndo(states [][]byte, most int) [][]byte {
+	size := 0
+	for _, state := range states {
+		size += len(state)
+	}
+	for len(states) > maxUndo || len(states) > 1 && size > most {
+		size -= len(states[0])
+		states = slices.Delete(states, 0, 1)
+	}
+	return states
 }
 
 // Undo desfaz a última edição; devolve false se não houver.

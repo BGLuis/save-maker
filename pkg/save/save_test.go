@@ -500,6 +500,19 @@ func TestExportImportRestoresTheOriginal(t *testing.T) {
 	}
 }
 
+func TestUndoIsLimitedByMemory(t *testing.T) {
+	states := [][]byte{make([]byte, 40), make([]byte, 40), make([]byte, 40)}
+	if got := trimUndo(slices.Clone(states), 80); len(got) != 2 {
+		t.Errorf("%d estados em 80 bytes", len(got))
+	}
+	if got := trimUndo(slices.Clone(states), 10); len(got) != 1 {
+		t.Errorf("%d estados: o último precisa ficar", len(got))
+	}
+	if got := trimUndo(make([][]byte, maxUndo+5), 10); len(got) != maxUndo {
+		t.Errorf("%d estados", len(got))
+	}
+}
+
 func TestUndoRedoAndFailedEdit(t *testing.T) {
 	f := mustOpen(t, copyFixture(t, fixtures+"sample.rvdata2"))
 	start := gold(t, f)
