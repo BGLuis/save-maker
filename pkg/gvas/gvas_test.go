@@ -391,11 +391,9 @@ func TestRepeatedNamesAreStoredOnce(t *testing.T) {
 
 func TestWrappedByTheGame(t *testing.T) {
 	for data, want := range map[string]bool{
-		"\x10\x00\x00\x00\x08\x00\x00\x00PlZ1x\x9c": true,
-		"HEADGVAS\x02\x00\x00\x00":                  true,
-		"PlZ":                                       false,
-		"":                                          false,
-		"um texto qualquer":                         false,
+		"HEADGVAS\x02\x00\x00\x00": true,
+		"":                         false,
+		"um texto qualquer":        false,
 	} {
 		if Wrapped([]byte(data)) != want {
 			t.Errorf("%q", data)

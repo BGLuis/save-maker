@@ -501,6 +501,53 @@ func TestExportImportRestoresTheOriginal(t *testing.T) {
 	}
 }
 
+// bigDoc tem um estado de n bytes, que não ocupa memória por si.
+type bigDoc struct {
+	Document
+	buf []byte
+	n   int
+}
+
+func (d *bigDoc) snapshot() ([]byte, error) { return d.buf[:d.n], nil }
+
+func TestUndoIsLimitedByMemory(t *testing.T) {
+	sizes := func(states [][]byte) (out []int) {
+		for _, state := range states {
+			out = append(out, len(state))
+		}
+		return out
+	}
+	states := [][]byte{make([]byte, 100), make([]byte, 11), make([]byte, 12)}
+	for _, c := range []struct {
+		most int
+		want []int
+	}{{200, []int{100, 11, 12}}, {30, []int{11, 12}}, {10, []int{12}}} {
+		if got := sizes(trimUndo(slices.Clone(states), c.most)); !slices.Equal(got, c.want) {
+			t.Errorf("em %d bytes ficaram %v, esperava %v", c.most, got, c.want)
+		}
+	}
+	var many [][]byte
+	for i := range maxUndo + 5 {
+		many = append(many, make([]byte, i))
+	}
+	if got := sizes(trimUndo(many, maxUndoBytes)); len(got) != maxUndo || got[0] != 5 || got[maxUndo-1] != maxUndo+4 {
+		t.Errorf("ficaram %v", got)
+	}
+
+	// O mesmo limite, por Edit, com um save de 300 MB.
+	const size = 300 << 20
+	d := &bigDoc{buf: make([]byte, size+10), n: size}
+	f := &File{Doc: d}
+	for range 6 {
+		if err := f.Edit(func(Document) error { d.n++; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := sizes(f.undo); !slices.Equal(got, []int{size + 3, size + 4, size + 5}) {
+		t.Errorf("depois de 6 edições de 300 MB ficaram %v", got)
+	}
+}
+
 func TestUndoRedoAndFailedEdit(t *testing.T) {
 	f := mustOpen(t, copyFixture(t, fixtures+"sample.rvdata2"))
 	start := gold(t, f)

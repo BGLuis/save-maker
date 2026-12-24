@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,7 +24,12 @@ import (
 // Extensions são as extensões de save reconhecidas.
 var Extensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3", ".sgs", ".json", ".dat", ".txt", ".zip", ".tar", ".tgz", ".gz", ".save", ".bin", ".cfg", ".ini"}
 
-const maxUndo = 30
+const (
+	maxUndo = 30
+	// maxUndoBytes limita o histórico dos saves muito grandes, porque cada edição guarda
+	// uma cópia do save inteiro.
+	maxUndoBytes = 1 << 30
+)
 
 // File é um save aberto, com histórico de edições.
 type File struct {
@@ -103,7 +109,7 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 	ext := strings.ToLower(filepath.Ext(name))
 	bare := container{outer: "none", pack: in}
 	if signed(data) {
-		return openSigned(data, bare, ext, db)
+		return openSigned(data, bare, ext, budget, db)
 	}
 	jsonEngine := jsonEngines[ext]
 	needsSignature := ext == ".lsd" || rubyEngines[ext] != ""
@@ -118,7 +124,7 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		}
 		box.pack = in
 		if signed(data) && jsonEngine == "" {
-			doc, docErr = openSigned(data, box, ext, db)
+			doc, docErr = openSigned(data, box, ext, budget, db)
 			return true
 		}
 		if needsSignature {
@@ -169,13 +175,16 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 	case err == nil:
 		return doc, docErr
 	case err == errNotJSON && needsSignature:
-		return openSigned(data, bare, ext, db)
+		return openSigned(data, bare, ext, budget, db)
 	case err == errNotJSON && damaged != nil:
 		return nil, damaged
 	case err == errNotJSON && notFinite:
 		return nil, errNotFinite
 	case err == errNotJSON && ext == ".json" && bytes.HasPrefix(data, []byte("enc")):
 		return nil, errPGMMVEncrypted
+	case err == errNotJSON && hasPalworldMark(data):
+		_, err := palworldHeader(data)
+		return nil, err
 	case err == errNotJSON && gvas.Wrapped(data):
 		return nil, gvas.ErrWrapped
 	case err == errNotJSON && ext == ".sgs":
@@ -201,10 +210,15 @@ var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, 
 var rubyHeader = []byte{4, 8}
 
 func signed(data []byte) bool {
-	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data) || sgb.HasHeader(data) || visionaire.HasHeader(data)
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data) || sgb.HasHeader(data) || visionaire.HasHeader(data) || isPalworld(data)
 }
 
-func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
+func openSigned(data []byte, box container, ext string, budget *int, db *gamedb.DB) (Document, error) {
+	// O cabeçalho do Palworld começa com dois tamanhos, que podem coincidir com a
+	// assinatura de outro formato.
+	if isPalworld(data) {
+		return openPalworld(data, box, budget)
+	}
 	if nrbf.HasHeader(data) {
 		return openNRBF(data, box)
 	}
@@ -244,13 +258,23 @@ func (f *File) Edit(fn func(Document) error) error {
 	if bytes.Equal(before, after) {
 		return nil
 	}
-	f.undo = append(f.undo, before)
-	if len(f.undo) > maxUndo {
-		f.undo = f.undo[1:]
-	}
+	f.undo = trimUndo(append(f.undo, before), maxUndoBytes)
 	f.redo = nil
 	f.dirty = !bytes.Equal(after, f.saved)
 	return nil
+}
+
+// trimUndo descarta os estados mais antigos, mas nunca o último.
+func trimUndo(states [][]byte, most int) [][]byte {
+	size := 0
+	for _, state := range states {
+		size += len(state)
+	}
+	for len(states) > maxUndo || len(states) > 1 && size > most {
+		size -= len(states[0])
+		states = slices.Delete(states, 0, 1)
+	}
+	return states
 }
 
 // Undo desfaz a última edição; devolve false se não houver.

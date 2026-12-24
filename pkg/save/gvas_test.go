@@ -236,8 +236,8 @@ func TestWolfAndUnrealShareTheExtension(t *testing.T) {
 	if err != nil || doc.Engine() != "Wolf RPG Editor" {
 		t.Errorf("save do Wolf RPG: %v %v", doc, err)
 	}
-	wrapped := append([]byte("\x00\x10\x00\x00\x00\x08\x00\x00PlZ1"), bytes.Repeat([]byte{0x7F, 3}, 100)...)
-	if _, err := Decode("Level.sav", wrapped, &gamedb.DB{}); !errors.Is(err, gvas.ErrWrapped) {
+	wrapped := append([]byte("HEADGVAS\x02\x00\x00\x00"), bytes.Repeat([]byte{0x7F, 3}, 100)...)
+	if _, err := Decode("Slot.sav", wrapped, &gamedb.DB{}); !errors.Is(err, gvas.ErrWrapped) {
 		t.Errorf("save comprimido pelo jogo: %v", err)
 	}
 }
