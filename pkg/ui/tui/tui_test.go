@@ -260,3 +260,68 @@ func TestTreeShowsStoredType(t *testing.T) {
 		t.Errorf("o cursor voltou para %q", r.name)
 	}
 }
+
+func TestLockedSaveAsksForThePassword(t *testing.T) {
+	const password = "teste-çã-7f3a" // inventada, só do arquivo de teste
+	data, err := os.ReadFile("../../save/testdata/easysave-senha.es3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path, libPath := filepath.Join(dir, "SaveFile.es3"), filepath.Join(dir, "library.json")
+	os.WriteFile(path, data, 0o644)
+	lib, _ := library.Load(libPath)
+	m := New(lib, path)
+	if m.mode != inputPassword || !strings.Contains(m.View(), "Senha de SaveFile.es3") {
+		t.Fatalf("não pediu a senha:\n%s", m.View())
+	}
+
+	press(m, "abc", "esc")
+	if m.mode != inputNone || m.screen != screenHome || m.file != nil || m.status != "" || m.input.Value() != "" || len(lib.Recent) != 0 {
+		t.Errorf("desistir mudou a tela:\n%s", m.View())
+	}
+
+	press(m, "enter", "ctrl+u", path, "enter")
+	press(m, "errada")
+	if strings.Contains(m.View(), "errada") {
+		t.Errorf("a senha aparece:\n%s", m.View())
+	}
+	press(m, "enter")
+	if m.mode != inputPassword || !strings.Contains(m.View(), "Senha errada ou arquivo danificado") {
+		t.Fatalf("senha errada:\n%s", m.View())
+	}
+	press(m, password)
+	if strings.Contains(m.View(), password) {
+		t.Errorf("a senha aparece:\n%s", m.View())
+	}
+	press(m, "enter")
+	if m.screen != screenEditor || !strings.Contains(m.View(), "250") {
+		t.Fatalf("a senha certa não abriu:\n%s", m.View())
+	}
+	// O próximo campo volta a mostrar o que se digita.
+	press(m, "enter", "ctrl+u", "777")
+	if !strings.Contains(m.View(), "777") {
+		t.Errorf("o ouro ficou oculto:\n%s", m.View())
+	}
+	press(m, "enter", "ctrl+s")
+	if m.isError {
+		t.Fatal(m.status)
+	}
+	f, err := save.OpenWithPassword(path, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := f.Doc.Gold(); g != 777 {
+		t.Errorf("ouro gravado: %d", g)
+	}
+	if stored, err := os.ReadFile(libPath); err != nil || strings.Contains(string(stored), password) {
+		t.Errorf("a biblioteca guarda a senha: %v", err)
+	}
+
+	os.WriteFile(path, data[:len(data)-32], 0o644)
+	m = New(lib, path)
+	press(m, password, "enter")
+	if m.mode != inputNone || !m.isError || !strings.Contains(m.status, "danificado") || strings.Contains(m.status, password) {
+		t.Errorf("save cortado: %q", m.status)
+	}
+}

@@ -69,6 +69,7 @@ const (
 	inputFilter
 	inputEdit
 	inputPath
+	inputPassword
 )
 
 // Model é o estado da interface.
@@ -87,8 +88,10 @@ type Model struct {
 	cursor  int
 	filter  string
 
-	mode  inputMode
-	input textinput.Model
+	mode   inputMode
+	input  textinput.Model
+	locked string // save à espera da senha
+	prompt string // o que se diz ao pedi-la
 
 	status  string
 	isError bool
@@ -136,20 +139,31 @@ func (m *Model) home() {
 
 // open abre um save no editor, ou mostra as ferramentas de uma pasta de jogo ou
 // pacote.
-func (m *Model) open(path string) {
+func (m *Model) open(path string) tea.Cmd {
 	info, err := os.Stat(path)
 	if err != nil {
 		m.fail(err)
-		return
+		return nil
 	}
 	if info.IsDir() || unpack.Kind(path) != "" {
 		m.inspect(path)
-		return
+		return nil
 	}
-	f, err := save.Open(path)
+	return m.openSave(path, "")
+}
+
+func (m *Model) openSave(path, password string) tea.Cmd {
+	f, err := save.OpenWithPassword(path, password)
+	if wrong := errors.Is(err, save.ErrWrongPassword); wrong || errors.Is(err, save.ErrPassword) {
+		m.locked, m.prompt = path, "Senha de "+filepath.Base(path)
+		if wrong {
+			m.prompt = "Senha errada ou arquivo danificado. " + m.prompt
+		}
+		return m.ask(inputPassword, "")
+	}
 	if err != nil {
 		m.fail(err)
-		return
+		return nil
 	}
 	m.file, m.tab, m.path = f, tabGeneral, nil
 	m.goTo(screenEditor)
@@ -157,6 +171,7 @@ func (m *Model) open(path string) {
 	if err := m.lib.Opened(f.Path, f.Doc.Engine(), f.DB.Title, f.DB.Dir); err != nil {
 		m.fail(fmt.Errorf("o save abriu, mas a biblioteca não foi gravada: %w", err))
 	}
+	return nil
 }
 
 func (m *Model) inspect(path string) {
@@ -171,7 +186,7 @@ func (m *Model) inspect(path string) {
 }
 
 func opener(path string) func(*Model) tea.Cmd {
-	return func(m *Model) tea.Cmd { m.open(path); return nil }
+	return func(m *Model) tea.Cmd { return m.open(path) }
 }
 
 func (m *Model) refresh() {
@@ -495,6 +510,10 @@ func (m *Model) current() *row {
 
 func (m *Model) ask(mode inputMode, value string) tea.Cmd {
 	m.mode = mode
+	m.input.EchoMode = textinput.EchoNormal
+	if mode == inputPassword {
+		m.input.EchoMode = textinput.EchoPassword
+	}
 	m.input.SetValue(value)
 	m.input.CursorEnd()
 	return m.input.Focus()
@@ -688,10 +707,12 @@ func (m *Model) inputKey(msg tea.KeyMsg) tea.Cmd {
 			m.applyFilter()
 		}
 		m.mode = inputNone
+		m.input.Reset()
 		return nil
 	case "enter":
 		mode, value := m.mode, m.input.Value()
 		m.mode = inputNone
+		m.input.Reset()
 		switch mode {
 		case inputEdit:
 			if r := m.current(); r != nil {
@@ -703,7 +724,9 @@ func (m *Model) inputKey(msg tea.KeyMsg) tea.Cmd {
 				m.refresh()
 			}
 		case inputPath:
-			m.open(expandHome(strings.TrimSpace(value)))
+			return m.open(expandHome(strings.TrimSpace(value)))
+		case inputPassword:
+			return m.openSave(m.locked, value)
 		}
 		return nil
 	}
@@ -767,6 +790,8 @@ func (m *Model) View() string {
 		b.WriteString("Filtrar: " + m.input.View())
 	case m.mode == inputPath:
 		b.WriteString("Caminho: " + m.input.View())
+	case m.mode == inputPassword:
+		b.WriteString(fit(m.prompt, m.width-12) + ": " + m.input.View())
 	case m.isError:
 		b.WriteString(errStyle.Render(fit(m.status, m.width)))
 	default:

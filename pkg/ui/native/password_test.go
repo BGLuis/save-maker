@@ -1,0 +1,220 @@
+package native
+
+import (
+	"bytes"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BGLuis/save-maker/pkg/save"
+	"github.com/egoist/mygo/ui"
+)
+
+// Inventada, a mesma com que o openssl cifrou o arquivo de teste.
+const lockedPassword = "teste-çã-7f3a"
+
+func lockedFile(t *testing.T) string {
+	t.Helper()
+	return write(t, filepath.Join(t.TempDir(), "SaveFile.es3"), string(read(t, "../../save/testdata/easysave-senha.es3")))
+}
+
+func (h *harness) hides(secret string) {
+	h.t.Helper()
+	if strings.Contains(strings.Join(h.Texts(), "\n"), secret) {
+		h.t.Errorf("a senha aparece na janela: %q", h.Texts())
+	}
+}
+
+func (h *harness) password(text string) {
+	h.t.Helper()
+	h.Type(text)
+	h.hides(text)
+	h.Key(0, ui.KeyEnter)
+	h.finish()
+	h.hides(text)
+	h.Advance(time.Second)
+}
+
+func TestLockedSaveAsksForThePassword(t *testing.T) {
+	path, dir := lockedFile(t), t.TempDir()
+	h := start(t, nil, dir, 1440, 900)
+	h.drop(path)
+	h.Advance(time.Second)
+	h.has("Este save tem senha", "SaveFile.es3 está criptografado")
+	h.atRest()
+
+	h.Key(0, ui.KeyEnter)
+	h.has("Digite a senha.")
+	h.password("não é esta")
+	h.has("Este save tem senha", "A senha está errada")
+	if h.a.doc != nil || len(h.a.lib.Recent) != 0 {
+		t.Fatal("a senha errada abriu ou registrou o save")
+	}
+	h.password(lockedPassword)
+	if h.a.screen != saveView || h.a.doc == nil || h.a.doc.gold != 250 || h.HasText("Este save tem senha") {
+		t.Fatalf("a senha certa não abriu: %q", h.Texts())
+	}
+
+	// Editar, gravar, comparar com o original e salvar uma cópia releem o save.
+	h.typeGold("777")
+	h.Key(ui.Cmd, ui.Key5)
+	h.Advance(time.Second)
+	<-h.a.doc.nodes.original.ready
+	if v, ok := h.a.doc.nodes.originalOf([]string{"gold"}); !ok || v != "250" {
+		t.Errorf("valor original: %q %v", v, ok)
+	}
+	h.Key(ui.Cmd, ui.KeyS)
+	h.has("Save digerido")
+	copied := filepath.Join(dir, "Copia.es3")
+	h.a.saveCopy(copied)
+	exported := filepath.Join(dir, "x.json")
+	h.a.saveDialog = func(string, string) (string, error) { return exported, nil }
+	h.a.export()
+	for h.a.picking {
+		h.deliver()
+	}
+	for _, p := range []string{path, copied} {
+		if _, err := save.Open(p); err == nil {
+			t.Errorf("%s perdeu a senha", p)
+		}
+		f, err := save.OpenWithPassword(p, lockedPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := f.Doc.Gold(); n != 777 {
+			t.Errorf("%s: ouro %d", p, n)
+		}
+	}
+
+	// A biblioteca, as preferências e o JSON ficam em dir.
+	files := 0
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files++
+		if bytes.Contains(read(t, p), []byte(lockedPassword)) {
+			t.Errorf("a senha foi gravada em %s", p)
+		}
+		return nil
+	})
+	if files < 3 {
+		t.Errorf("só %d arquivos conferidos", files)
+	}
+}
+
+// Texts não inclui o que está num campo: só a imagem mostra se a senha está oculta.
+func TestTypedPasswordIsHidden(t *testing.T) {
+	h := start(t, nil, t.TempDir(), 1440, 900)
+	h.drop(lockedFile(t))
+	h.Advance(time.Second)
+	empty := bytes.Clone(h.Image().Pix)
+	typed := func(text string) []byte {
+		h.Key(ui.Cmd, ui.KeyA)
+		h.Type(text)
+		h.Frame()
+		return bytes.Clone(h.Image().Pix)
+	}
+	narrow := typed("iiii")
+	if bytes.Equal(narrow, empty) {
+		t.Fatal("o campo não recebeu a digitação")
+	}
+	if !bytes.Equal(narrow, typed("WWWW")) {
+		t.Error("o campo mostra o que foi digitado")
+	}
+	h.SetClipboard("")
+	h.Key(ui.Cmd, ui.KeyA)
+	h.Key(ui.Cmd, ui.KeyC)
+	if h.Clipboard() != "" {
+		t.Error("a senha pode ser copiada do campo")
+	}
+}
+
+func TestCancellingThePasswordChangesNothing(t *testing.T) {
+	for name, cancel := range map[string]func(h *harness){
+		"Esc":      func(h *harness) { h.Key(0, ui.KeyEscape) },
+		"Cancelar": func(h *harness) { h.click("Cancelar") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := openFile(t, mvSave(t, false))
+			h.typeGold("100")
+			before, recent := h.a.doc, len(h.a.lib.Recent)
+			asked := h.answer(discardChoice)
+			h.drop(lockedFile(t))
+			h.Type("abc")
+			cancel(h)
+			h.Advance(time.Second)
+			if h.HasText("Este save tem senha") || h.a.locked != (lockedSave{}) {
+				t.Error("a senha digitada continua guardada")
+			}
+			if h.a.doc != before || h.a.screen != saveView || h.a.doc.gold != 100 || !h.a.doc.f.Dirty() ||
+				len(h.a.lib.Recent) != recent || len(*asked) != 0 {
+				t.Error("desistir mudou a janela")
+			}
+			h.typeGold("200")
+			if h.a.doc.gold != 200 {
+				t.Error("o save aberto deixou de ser editável")
+			}
+			h.atRest()
+		})
+	}
+}
+
+func TestFileDroppedOnThePasswordOpens(t *testing.T) {
+	h := start(t, nil, t.TempDir(), 1440, 900)
+	h.drop(lockedFile(t))
+	h.drop(mvSave(t, false))
+	h.Advance(time.Second)
+	if h.a.doc == nil || h.a.doc.gold != 12480 || h.a.locked.open {
+		t.Errorf("o arquivo solto não abriu: %q", h.Texts())
+	}
+}
+
+func TestDamagedLockedSaveSaysSo(t *testing.T) {
+	data := read(t, "../../save/testdata/easysave-senha.es3")
+	h := start(t, nil, t.TempDir(), 1440, 900)
+	h.drop(write(t, filepath.Join(t.TempDir(), "SaveFile.es3"), string(data[:len(data)-32])))
+	h.password(lockedPassword)
+	h.has("o arquivo está danificado ou foi cortado")
+	if h.a.doc != nil || h.a.locked.open {
+		t.Error("um save danificado abriu, ou a senha seria pedida de novo")
+	}
+}
+
+func TestLockedSaveHasNoPreview(t *testing.T) {
+	s := summarize(lockedFile(t), &database{})
+	if !s.failed || s.failure() != "Protegido por senha" {
+		t.Errorf("%+v", s)
+	}
+}
+
+// O import grava sem cifra, e o jogo não leria o resultado no lugar de um save com senha.
+func TestToolImportKeepsLockedSave(t *testing.T) {
+	root, _, _ := tlExported(t)
+	plain, err := save.Open("../../save/testdata/easysave.es3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, err := save.OpenWithPassword("../../save/testdata/easysave-senha.es3", lockedPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, exported := range map[string][]byte{"destino com senha": plain.Export(), "JSON de save com senha": locked.Export()} {
+		t.Run(name, func(t *testing.T) {
+			dst := lockedFile(t)
+			before := read(t, dst)
+			h := gameScreen(t, root)
+			h.tlImport(write(t, filepath.Join(t.TempDir(), "a.json"), string(exported)), dst)
+			h.has("Não consegui importar", "senha")
+			if !bytes.Equal(read(t, dst), before) {
+				t.Error("o save com senha foi trocado")
+			}
+			if _, err := os.Stat(dst + ".bak"); err == nil {
+				t.Error("fez cópia sem gravar")
+			}
+		})
+	}
+}

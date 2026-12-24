@@ -187,7 +187,7 @@ func sameFile(a, b string) bool {
 // giveUp desiste do arquivo que está para entrar; o save aberto continua valendo.
 func (a *app) giveUp() {
 	a.request++
-	a.next = nil
+	a.next, a.locked = nil, lockedSave{}
 	if a.doc != nil {
 		a.doc.leaving = false
 	}
@@ -249,28 +249,48 @@ func (a *app) open(path string) {
 			})
 			return
 		}
-		f, err := save.Open(path)
-		var modified time.Time
-		if err == nil {
-			modified = modTime(f.Path)
-		}
-		reply(func() {
-			switch {
-			case err == nil:
-				a.whenSafe(func() {
-					if id == a.request {
-						a.swallow(f, modified)
-					}
-				}, func() { a.chew(resting) })
-			case errors.Is(err, os.ErrNotExist): // um recente que sumiu do disco
-				a.chew(resting)
-				a.notice = "Não encontrei " + name + ". O arquivo foi movido ou apagado."
-			default:
-				a.spat = name
-				a.chew(spitting)
-			}
-		})
+		a.load(path, "", id)
 	}()
+}
+
+// load lê o save fora da thread da janela e entrega a ela o resultado, a menos que
+// já haja um pedido depois de id.
+func (a *app) load(path, password string, id uint64) {
+	name := library.Printable(filepath.Base(path))
+	f, err := save.OpenWithPassword(path, password)
+	var modified time.Time
+	if err == nil {
+		modified = modTime(f.Path)
+	}
+	a.post(func() {
+		if id != a.request {
+			return
+		}
+		a.locked = lockedSave{}
+		switch {
+		case err == nil:
+			a.whenSafe(func() {
+				if id == a.request {
+					a.swallow(f, modified)
+				}
+			}, func() { a.chew(resting) })
+		case errors.Is(err, os.ErrNotExist): // um recente que sumiu do disco
+			a.chew(resting)
+			a.notice = "Não encontrei " + name + ". O arquivo foi movido ou apagado."
+		case errors.Is(err, save.ErrPassword):
+			a.chew(resting)
+			a.locked = lockedSave{open: true, path: path, name: name}
+		case errors.Is(err, save.ErrWrongPassword):
+			a.chew(resting)
+			a.locked = lockedSave{open: true, path: path, name: name, problem: sentence(save.ErrWrongPassword.Error())}
+		case password != "":
+			a.chew(resting)
+			a.notice = "Não consegui abrir " + library.Printable(err.Error())
+		default:
+			a.spat = name
+			a.chew(spitting)
+		}
+	})
 }
 
 // swallow morde o save aberto e, fechada a boca, mostra a visão geral.

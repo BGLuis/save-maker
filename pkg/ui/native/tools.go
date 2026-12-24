@@ -255,6 +255,9 @@ func (a *app) importJSON() {
 			}
 		}
 		if err == nil && dst != "" {
+			err = save.CheckImportTarget(dst)
+		}
+		if err == nil && dst != "" {
 			// Um destino que o jogo não conseguiria ler não é gravado.
 			switch _, bad := save.Decode(filepath.Base(dst), raw, nil); {
 			case sameFile(dst, path):
