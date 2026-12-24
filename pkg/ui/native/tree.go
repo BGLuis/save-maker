@@ -378,7 +378,8 @@ func (t *treeState) sync(d *openSave) {
 			delete(t.drafts, id)
 			continue
 		}
-		// Desfazer ou refazer a edição do texto põe outro item na mesma chave.
+		// Desfazer ou refazer a edição do texto pode pôr outro item na mesma chave. Em caso
+		// de dúvida, perder o que foi digitado é melhor que gravar no item errado.
 		if _, shape := listOf(d.f.Doc, e.path); shape != e.shape {
 			delete(t.drafts, id)
 		}
