@@ -516,11 +516,11 @@ func TestUndoIsLimitedByMemory(t *testing.T) {
 		}
 		return out
 	}
-	states := [][]byte{make([]byte, 40), make([]byte, 41), make([]byte, 42)}
+	states := [][]byte{make([]byte, 100), make([]byte, 11), make([]byte, 12)}
 	for _, c := range []struct {
 		most int
 		want []int
-	}{{200, []int{40, 41, 42}}, {100, []int{41, 42}}, {10, []int{42}}} {
+	}{{200, []int{100, 11, 12}}, {30, []int{11, 12}}, {10, []int{12}}} {
 		if got := sizes(trimUndo(slices.Clone(states), c.most)); !slices.Equal(got, c.want) {
 			t.Errorf("em %d bytes ficaram %v, esperava %v", c.most, got, c.want)
 		}
