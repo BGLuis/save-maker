@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/BGLuis/save-maker/pkg/library"
+	"github.com/BGLuis/save-maker/pkg/save"
 )
 
 // saveAs grava o save aberto noutro arquivo, que passa a ser o save aberto.
@@ -40,6 +41,10 @@ func (a *app) saveAs() {
 // extensão diz ao jogo, e à releitura, que formato é.
 func copyName(path, original string) (string, error) {
 	want := filepath.Ext(original)
+	// Só pela extensão se sabe que um .es3 tem senha: um "Copia.bak" não abriria mais.
+	if strings.EqualFold(want, ".bak") && save.IsES3Name(original) {
+		want = ".es3"
+	}
 	switch ext := filepath.Ext(path); {
 	case want == "" || strings.EqualFold(ext, want):
 		return path, nil

@@ -163,6 +163,64 @@ func TestCancellingThePasswordChangesNothing(t *testing.T) {
 	}
 }
 
+// A resposta pode chegar depois da desistência: não pode abrir o save nem pedir a
+// senha de novo.
+func TestCancellingWhileThePasswordIsChecked(t *testing.T) {
+	for name, password := range map[string]string{"certa": lockedPassword, "errada": "não é esta"} {
+		t.Run(name, func(t *testing.T) {
+			h := start(t, nil, t.TempDir(), 1440, 900)
+			h.drop(lockedFile(t))
+			h.Type(password)
+			h.Key(0, ui.KeyEnter)
+			h.Key(0, ui.KeyEscape)
+			h.deliver()
+			h.Advance(time.Second)
+			if h.a.doc != nil || h.a.next != nil || h.a.locked.open || len(h.a.lib.Recent) != 0 {
+				t.Errorf("o save abandonado voltou: %q", h.Texts())
+			}
+			h.atRest()
+		})
+	}
+}
+
+func TestPasswordIsCheckedOnceAtATime(t *testing.T) {
+	h := start(t, nil, t.TempDir(), 1440, 900)
+	h.drop(lockedFile(t))
+	h.Type("não é esta")
+	h.Key(0, ui.KeyEnter)
+	h.Key(0, ui.KeyEnter)
+	h.deliver()
+	select {
+	case <-h.posts:
+		t.Error("o segundo Enter conferiu a senha de novo")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestLockedBackupOpensAndCopiesAsASave(t *testing.T) {
+	dir := t.TempDir()
+	path := write(t, filepath.Join(dir, "SaveFile.es3.bak"), string(read(t, lockedFile(t))))
+	if s := summarize(path, &database{}); s.failure() != "Protegido por senha" {
+		t.Errorf("prévia: %+v", s)
+	}
+	h := start(t, nil, t.TempDir(), 1440, 900)
+	h.drop(path)
+	h.password(lockedPassword)
+	if h.a.doc == nil {
+		t.Fatalf("a cópia não abriu: %q", h.Texts())
+	}
+	for original, want := range map[string]string{"a.es3.bak.bak": "Copia.es3", "a.rvdata2.bak": "Copia.bak"} {
+		if got, err := copyName("Copia", original); got != want || err != nil {
+			t.Errorf("cópia de %s: %q %v", original, got, err)
+		}
+	}
+	// Com o .bak do nome aberto, a cópia não abriria mais: nada diria que ela tem senha.
+	h.a.saveCopy(filepath.Join(dir, "Copia"))
+	if _, err := save.OpenWithPassword(filepath.Join(dir, "Copia.es3"), lockedPassword); err != nil {
+		t.Errorf("%v, aviso %q", err, h.a.notice)
+	}
+}
+
 func TestFileDroppedOnThePasswordOpens(t *testing.T) {
 	h := start(t, nil, t.TempDir(), 1440, 900)
 	h.drop(lockedFile(t))
