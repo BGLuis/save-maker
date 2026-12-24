@@ -120,3 +120,29 @@ func TestSlotsIncludeNumberedEasySave(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestSlotsOfPixelGameMakerMV(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Resources", "save")
+	for _, n := range []string{"play_10.json", "play_2.json", "config.json", "play_x.json", "replay_3.json"} {
+		touch(t, filepath.Join(dir, n), "x")
+	}
+	// A cópia feita aqui também precisa aparecer na lista.
+	if _, _, err := Duplicate(filepath.Join(dir, "play_2.json")); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range Slots(root) {
+		got = append(got, s.Filename)
+	}
+	if want := "play_2.1.json play_2.json play_10.json"; strings.Join(got, " ") != want {
+		t.Errorf("%v, esperava %s", got, want)
+	}
+	if got := GameDir(dir); got != root {
+		t.Errorf("raiz %s", got)
+	}
+	// Fora da pasta de saves, Resources é uma pasta como outra qualquer.
+	if got := GameDir(filepath.Join(root, "Resources")); got != filepath.Join(root, "Resources") {
+		t.Errorf("raiz %s", got)
+	}
+}

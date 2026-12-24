@@ -94,6 +94,27 @@ func TestInspectUnreal(t *testing.T) {
 	}
 }
 
+func TestInspectPixelGameMakerMV(t *testing.T) {
+	sample := filepath.Join("..", "save", "testdata", "pgmmv")
+	for _, path := range []string{sample, filepath.Join(sample, "Resources", "save", "play_1.json")} {
+		info, err := Inspect(path)
+		if err != nil || info.Engine != "Pixel Game Maker MV" || info.Saves != 1 {
+			t.Errorf("%s: %q com %d saves (%v)", path, info.Engine, info.Saves, err)
+		}
+		if len(info.Steps) != 1 {
+			t.Errorf("o Slime não traduz jogos do Pixel Game Maker MV: %v", info.Steps)
+		}
+	}
+	// info.json é um nome comum: sozinho não identifica o motor.
+	root := t.TempDir()
+	p := filepath.Join(root, "Resources", "data", "info.json")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte("{}"), 0o644)
+	if info, err := Inspect(root); err != nil || info.Engine != "" {
+		t.Errorf("só info.json: %q (%v)", info.Engine, err)
+	}
+}
+
 func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"www/js/rpg_core.js", "www/save/file1.rpgsave", "www/img/a.rpgmvp"} {

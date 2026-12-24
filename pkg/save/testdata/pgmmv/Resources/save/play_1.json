@@ -1,0 +1,77 @@
+{
+    "sceneData": {
+        "sceneId": 1,
+        "rotation": 0.0,
+        "gravityY": -0.0
+    },
+    "playerDataList": {
+        "instance2": {
+            "objectId": 1,
+            "px": 335.0,
+            "playData": {
+                "id": 1,
+                "switchList": [
+                    {
+                        "id": 1,
+                        "value": false
+                    }
+                ],
+                "variableList": [
+                    {
+                        "id": 2010,
+                        "value": 9.0
+                    }
+                ]
+            }
+        }
+    },
+    "scriptPluginInternals": "{}",
+    "playData": {
+        "switchList": [
+            {
+                "id": 2002,
+                "value": false
+            },
+            {
+                "id": 13,
+                "value": true,
+                "readOnly": true
+            },
+            {
+                "id": 2050,
+                "value": true
+            }
+        ],
+        "variableList": [
+            {
+                "id": 2010,
+                "value": 3.0
+            },
+            {
+                "id": 6,
+                "value": 1.0,
+                "readOnly": true
+            },
+            {
+                "id": 2008,
+                "value": 0.5
+            },
+            {
+                "id": 2051,
+                "value": -1.0
+            }
+        ],
+        "objectList": [
+            {
+                "id": 127,
+                "switchList": [],
+                "variableList": [
+                    {
+                        "id": 2010,
+                        "value": 7.0
+                    }
+                ]
+            }
+        ]
+    }
+}
