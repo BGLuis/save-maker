@@ -209,10 +209,16 @@ func TestLockedBackupOpensAndCopiesAsASave(t *testing.T) {
 	if h.a.doc == nil {
 		t.Fatalf("a cópia não abriu: %q", h.Texts())
 	}
-	for original, want := range map[string]string{"a.es3.bak.bak": "Copia.es3", "a.rvdata2.bak": "Copia.bak"} {
+	for original, want := range map[string]string{"a.es3.bak.bak": "Copia.es3", "A.ES3.BAK": "Copia.es3", "a.rvdata2.bak": "Copia.bak"} {
 		if got, err := copyName("Copia", original); got != want || err != nil {
 			t.Errorf("cópia de %s: %q %v", original, got, err)
 		}
+	}
+	if got, err := copyName("x.es3.bak", "a.es3.bak"); got != "x.es3.bak" || err != nil {
+		t.Errorf("um nome que reabre foi recusado: %q %v", got, err)
+	}
+	if _, err := copyName("x.bak", "a.es3.bak"); err == nil {
+		t.Error("com esse nome a cópia não reabriria")
 	}
 	// Com o .bak do nome aberto, a cópia não abriria mais: nada diria que ela tem senha.
 	h.a.saveCopy(filepath.Join(dir, "Copia"))
@@ -246,6 +252,27 @@ func TestLockedSaveHasNoPreview(t *testing.T) {
 	s := summarize(lockedFile(t), &database{})
 	if !s.failed || s.failure() != "Protegido por senha" {
 		t.Errorf("%+v", s)
+	}
+}
+
+// O backup do destino cairia sobre o arquivo aberto no editor.
+func TestToolImportKeepsTheOpenBackup(t *testing.T) {
+	root, path, exported := tlExported(t)
+	original, damaged := string(read(t, path)), strings.Replace(mvBody, "12480", "1", 1)
+	write(t, path+".bak", original)
+	write(t, path, damaged)
+	h := gameScreen(t, root)
+	h.drop(path + ".bak")
+	h.Advance(time.Second)
+	if h.a.doc == nil {
+		t.Fatalf("a cópia não abriu: %q", h.Texts())
+	}
+	h.a.screen = gameView
+	h.Frame()
+	h.tlImport(exported, path)
+	h.has("Save importado", "O anterior ficou na cópia .bak.bak.")
+	if string(read(t, path+".bak")) != original || string(read(t, path+".bak.bak")) != damaged || gold(t, path) != 777 {
+		t.Error("o import perdeu um dos arquivos")
 	}
 }
 

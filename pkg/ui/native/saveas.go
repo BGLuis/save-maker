@@ -43,6 +43,9 @@ func copyName(path, original string) (string, error) {
 	want := filepath.Ext(original)
 	// Só pela extensão se sabe que um .es3 tem senha: um "Copia.bak" não abriria mais.
 	if strings.EqualFold(want, ".bak") && save.IsES3Name(original) {
+		if save.IsES3Name(path) {
+			return path, nil
+		}
 		want = ".es3"
 	}
 	switch ext := filepath.Ext(path); {
