@@ -63,6 +63,11 @@ func bindJSON(text []byte, v any, box container, engine string, db *gamedb.DB) (
 		d.engine = enginePGMMV
 		return &pgmmvDoc{&genericDoc{d}}, nil
 	}
+	if engine == "" {
+		if t := openTLD(d); t != nil {
+			return t, nil
+		}
+	}
 	if party := d.root.Object("party"); party != nil {
 		if _, ok := party.Get("_gold"); ok || engine != "" {
 			if d.engine == "" {
@@ -73,6 +78,10 @@ func bindJSON(text []byte, v any, box container, engine string, db *gamedb.DB) (
 	}
 	if engine != "" {
 		return nil, errors.New("o arquivo abriu, mas não tem os dados de grupo de um save do RPG Maker (global e config não são saves de jogo)")
+	}
+	if isPixelCrushers(d.root) {
+		d.engine = enginePixelCrushers
+		return openPixelCrushers(d), nil
 	}
 	d.engine = "JSON genérico"
 	return &genericDoc{d}, nil
@@ -184,19 +193,27 @@ func (d *jsonDoc) lookup(path []string) (any, error) {
 	var cur any = d.root
 	for _, key := range path {
 		var ok bool
-		switch t := cur.(type) {
-		case *ojson.Object:
-			cur, ok = t.Get(key)
-		case *ojson.Array:
-			if i, err := strconv.Atoi(key); err == nil && i >= 0 && i < len(t.Items) {
-				cur, ok = t.Items[i], true
-			}
-		}
-		if !ok {
-			return nil, fmt.Errorf("caminho %q não existe", strings.Join(path, "."))
+		if cur, ok = child(cur, key); !ok {
+			return nil, noPath(path)
 		}
 	}
 	return cur, nil
+}
+
+func noPath(path []string) error {
+	return fmt.Errorf("caminho %q não existe", strings.Join(path, "."))
+}
+
+func child(v any, key string) (any, bool) {
+	switch t := v.(type) {
+	case *ojson.Object:
+		return t.Get(key)
+	case *ojson.Array:
+		if i, err := strconv.Atoi(key); err == nil && i >= 0 && i < len(t.Items) {
+			return t.Items[i], true
+		}
+	}
+	return nil, false
 }
 
 func nodeOf(key string, v any) Node {

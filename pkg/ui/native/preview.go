@@ -33,6 +33,7 @@ type member struct {
 // summary é o que se mostra de um save sem abri-lo. O documento não é guardado.
 type summary struct {
 	failed   bool
+	locked   bool   // falhou porque o save precisa de senha
 	playtime string // "HH:MM:SS"; vazio se o formato não informa
 	steps    int
 	gold     int
@@ -158,7 +159,7 @@ func summarize(path string, base *database) (out *summary) {
 	}()
 	doc, db, err := decodeSave(path, base)
 	if err != nil {
-		return &summary{failed: true}
+		return &summary{failed: true, locked: errors.Is(err, save.ErrPassword)}
 	}
 	out = &summary{currency: library.Printable(db.Currency), owned: map[gamedb.Kind]int{}}
 	out.gold, out.hasGold = doc.Gold()
@@ -236,6 +237,14 @@ func twoDigits(n int) string {
 		return "0" + strconv.Itoa(n)
 	}
 	return strconv.Itoa(n)
+}
+
+// failure diz por que não há prévia de um save que falhou.
+func (s *summary) failure() string {
+	if s.locked {
+		return "Protegido por senha"
+	}
+	return "Não consegui ler"
 }
 
 func (s *summary) time() string {

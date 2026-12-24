@@ -255,6 +255,9 @@ func (a *app) importJSON() {
 			}
 		}
 		if err == nil && dst != "" {
+			err = save.CheckImportTarget(dst)
+		}
+		if err == nil && dst != "" {
 			// Um destino que o jogo não conseguiria ler não é gravado.
 			switch _, bad := save.Decode(filepath.Base(dst), raw, nil); {
 			case sameFile(dst, path):
@@ -271,23 +274,24 @@ func (a *app) importJSON() {
 			case dst == "":
 			case a.doc != nil && sameFile(dst, a.doc.f.Path):
 				// O editor não pode ficar com o conteúdo de antes.
-				a.whenSafe(func() { a.writeImport(info, dst, raw) }, func() {})
+				a.whenSafe(func() { a.writeImport(info, path, dst, raw) }, func() {})
 			default:
-				a.writeImport(info, dst, raw)
+				a.writeImport(info, path, dst, raw)
 			}
 		})
 	}()
 }
 
-// writeImport grava o save importado, com cópia do que havia, e o anuncia no
+// writeImport grava o save importado de src, com cópia do que havia, e o anuncia no
 // cartão grande. Se era o save aberto, relê.
-func (a *app) writeImport(info *gameinfo.Info, dst string, raw []byte) {
-	_, missing := os.Stat(dst)
-	open := a.doc != nil && sameFile(dst, a.doc.f.Path)
-	err := fsutil.Backup(dst)
-	if err == nil {
-		err = fsutil.WriteAtomic(dst, raw)
+func (a *app) writeImport(info *gameinfo.Info, src, dst string, raw []byte) {
+	session := new(fsutil.Session)
+	if a.doc != nil {
+		session = a.doc.f.Session
 	}
+	open := a.doc != nil && sameFile(dst, a.doc.f.Path)
+	session.Keep(src)
+	backup, err := session.Write(dst, raw)
 	if err != nil {
 		a.notice = "Não consegui importar: " + library.Printable(err.Error())
 		return
@@ -298,6 +302,7 @@ func (a *app) writeImport(info *gameinfo.Info, dst string, raw []byte) {
 			a.notice = "Importei, mas não consegui reler o save: " + library.Printable(err.Error())
 			return
 		}
+		f.Session = session
 		a.doc = newOpenSave(f, modTime(f.Path))
 	}
 	a.scanSlots()
@@ -307,7 +312,7 @@ func (a *app) writeImport(info *gameinfo.Info, dst string, raw []byte) {
 	}
 	a.job = job{
 		queue: a.job.queue, found: a.job.found, id: a.job.id + 1,
-		state: finished, step: importStep, out: dst, kept: missing == nil, reveal: true,
+		state: finished, step: importStep, out: dst, kept: strings.TrimPrefix(backup, dst), reveal: true,
 	}
 	a.chew(chomping)
 }
