@@ -55,6 +55,7 @@ func TestRewriteKeepsTheEscapesAroundAnEditedText(t *testing.T) {
 		{`["\u00e9\/"]`, "é", "è", `["è\/"]`},
 		{`["\ud83d\ude00\/"]`, "😀", "😁", `["😁\/"]`},
 		{`["\/aa\/"]`, "aa", "aaa", `["\/aaa\/"]`},
+		{`["\/aaa\/"]`, "aaa", "aa", `["\/aa\/"]`},
 		{`["\/a\/"]`, "a", "", `["\/\/"]`},
 		{`["\/"]`, "/", "", `[""]`},
 	} {
@@ -67,6 +68,27 @@ func TestRewriteKeepsTheEscapesAroundAnEditedText(t *testing.T) {
 		if got := string(Rewrite([]byte(c.in), v)); got != c.want {
 			t.Errorf("%s: got %s, esperava %s", c.in, got, c.want)
 		}
+	}
+}
+
+// Tirar o que separa dois substitutos sem par não pode juntá-los em um caractere, que o
+// save não tinha.
+func TestRewriteKeepsLoneSurrogatesApart(t *testing.T) {
+	in := []byte(`{"antes":1,"s":"\/\ud83dX\ude00\/"}`)
+	v, err := Parse(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := v.(*Object).Get("s")
+	want := strings.Replace(text.(string), "X", "", 1)
+	v.(*Object).Set("s", want)
+	out := Rewrite(in, v)
+	back, err := Parse(out)
+	if err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if got, _ := back.(*Object).Get("s"); got != want || !same(back, v) {
+		t.Errorf("%q virou %q em %s", want, got, out)
 	}
 }
 
@@ -116,6 +138,7 @@ func FuzzRewrite(f *testing.F) {
 	} {
 		f.Add([]byte(in), []byte(in))
 	}
+	f.Add([]byte(`["\/\ud83dX\ude00\/"]`), []byte{4, 1})
 	f.Fuzz(func(t *testing.T, in, other []byte) {
 		v, err := Parse(in)
 		if err != nil {
@@ -126,16 +149,60 @@ func FuzzRewrite(f *testing.F) {
 			if err != nil || !composite(v) || !composite(w) {
 				continue
 			}
-			out := Rewrite(in, w)
-			back, err := Parse(out)
-			if err != nil {
-				t.Fatalf("%q sobre %q virou %q: %v", data, in, out, err)
-			}
-			if !same(back, w) {
-				t.Fatalf("%q sobre %q virou %q", data, in, out)
-			}
+			checkRewrite(t, in, w)
+		}
+		if len(other) >= 2 && spliceText(v, other) {
+			checkRewrite(t, in, v)
 		}
 	})
+}
+
+func checkRewrite(t *testing.T, in []byte, v any) {
+	t.Helper()
+	out := Rewrite(in, v)
+	back, err := Parse(out)
+	if err != nil {
+		t.Fatalf("%q sobre %q virou %q: %v", Marshal(v), in, out, err)
+	}
+	if !same(back, v) {
+		t.Fatalf("%q sobre %q virou %q", Marshal(v), in, out)
+	}
+	if limit := len(in) + len(Marshal(v)) + maxGaps; len(out) > limit {
+		t.Fatalf("%q sobre %q: %d bytes, com limite de %d", Marshal(v), in, len(out), limit)
+	}
+}
+
+// spliceText troca um trecho do primeiro texto de v: other diz onde começa, quantos bytes
+// tem e o que entra no lugar.
+func spliceText(v any, other []byte) bool {
+	splice := func(s string) string {
+		from := int(other[0]) % (len(s) + 1)
+		to := from + int(other[1])%(len(s)-from+1)
+		return s[:from] + string(other[2:]) + s[to:]
+	}
+	switch t := v.(type) {
+	case *Object:
+		for _, k := range t.keys {
+			if s, ok := t.values[k].(string); ok {
+				t.values[k] = splice(s)
+				return true
+			}
+			if spliceText(t.values[k], other) {
+				return true
+			}
+		}
+	case *Array:
+		for i, item := range t.Items {
+			if s, ok := item.(string); ok {
+				t.Items[i] = splice(s)
+				return true
+			}
+			if spliceText(item, other) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func composite(v any) bool {
