@@ -19,6 +19,7 @@ import (
 	"github.com/BGLuis/save-maker/pkg/ui/native"
 	"github.com/BGLuis/save-maker/pkg/ui/tui"
 	"github.com/BGLuis/save-maker/pkg/unpack"
+	"github.com/charmbracelet/x/term"
 	"github.com/mattn/go-isatty"
 )
 
@@ -50,7 +51,14 @@ Comandos:
   import <json> <save>        Converte o JSON exportado de MV/MZ em save
       --compression <nome>      Troca a compressão (ex.: none+lzstring, zlib-utf8)
   version, help
+
+Para um save do Easy Save 3 com senha, export a pede no terminal, sem mostrá-la, ou
+a lê da variável de ambiente ` + passwordEnv + `.
 `
+
+// passwordEnv guarda a senha do save quando não há terminal. Uma opção na linha de
+// comando a deixaria no histórico e na lista de processos.
+const passwordEnv = "SAVE_MAKER_PASSWORD"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -311,12 +319,33 @@ func runEncrypt(args []string, out io.Writer) error {
 	return nil
 }
 
+// openSave abre o save e, se for o caso, pede a senha dele.
+func openSave(path string) (*save.File, error) {
+	f, err := save.Open(path)
+	if !errors.Is(err, save.ErrPassword) {
+		return f, err
+	}
+	if password := os.Getenv(passwordEnv); password != "" {
+		return save.OpenWithPassword(path, password)
+	}
+	if !term.IsTerminal(os.Stdin.Fd()) {
+		return nil, fmt.Errorf("%w; rode o comando em um terminal ou defina a variável de ambiente %s", err, passwordEnv)
+	}
+	fmt.Fprintf(os.Stderr, "Senha de %s: ", library.Printable(filepath.Base(path)))
+	password, err := term.ReadPassword(os.Stdin.Fd())
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return nil, err
+	}
+	return save.OpenWithPassword(path, string(password))
+}
+
 func runExport(args []string, out io.Writer) error {
 	paths, err := parse(flag.NewFlagSet("export", flag.ContinueOnError), args, 1, 2)
 	if err != nil {
 		return err
 	}
-	f, err := save.Open(paths[0])
+	f, err := openSave(paths[0])
 	if err != nil {
 		return err
 	}
@@ -344,6 +373,9 @@ func runImport(args []string, out io.Writer) error {
 	}
 	raw, err := save.Import(data, *compression)
 	if err != nil {
+		return err
+	}
+	if err := save.CheckImportTarget(paths[1]); err != nil {
 		return err
 	}
 	if err := fsutil.Backup(paths[1]); err != nil {
