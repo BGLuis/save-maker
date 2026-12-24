@@ -100,6 +100,11 @@ func isSaveDir(name string) bool {
 func GameDir(dir string) string {
 	if isSaveDir(filepath.Base(dir)) {
 		dir = filepath.Dir(dir)
+		// O Pixel Game Maker MV põe os saves em Resources/save. No macOS,
+		// Contents/Resources é a pasta de dados de qualquer jogo.
+		if up := filepath.Dir(dir); strings.EqualFold(filepath.Base(dir), "Resources") && !strings.EqualFold(filepath.Base(up), "Contents") {
+			return up
+		}
 	}
 	if strings.EqualFold(filepath.Base(dir), "www") {
 		dir = filepath.Dir(dir)
@@ -114,6 +119,7 @@ var (
 	translator = regexp.MustCompile(`(?i)\|?\s*\bTL:\s*[\w.\-]+`)
 	onlyVer    = regexp.MustCompile(`(?i)^v?\d+(\.\d+)*\s*\|?\s*`)
 	slotNumber = regexp.MustCompile(`(?i)(?:file|slot|savedata|save)(\d+)`)
+	pgmmvSlot  = regexp.MustCompile(`(?i)^play_(\d+)(?:\.\d+)?\.json$`)
 )
 
 func generic(name string) bool {
@@ -269,18 +275,30 @@ type Slot struct {
 
 var slotExtensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".rxdata", ".lsd", ".sav", ".es3"}
 
-func isSlot(name string) bool {
-	if !slices.Contains(slotExtensions, strings.ToLower(filepath.Ext(name))) {
-		return false
+// slotOf devolve o número do slot no nome do arquivo, ou false se não for um save.
+func slotOf(name string) (int, bool) {
+	m := pgmmvSlot.FindStringSubmatch(name)
+	if slices.Contains(slotExtensions, strings.ToLower(filepath.Ext(name))) {
+		// A pasta de saves também guarda global e config; a de dados do VX Ace tem os
+		// mesmos .rvdata2 que os saves.
+		m = slotNumber.FindStringSubmatch(name)
 	}
-	// A pasta de saves também guarda global e config; a de dados do VX Ace tem os
-	// mesmos .rvdata2 que os saves.
-	return slotNumber.MatchString(name)
+	if m == nil {
+		return 0, false
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n, true
 }
 
 // Slots lista os saves de um jogo pela ordem do número.
 func Slots(gameDir string) []Slot {
 	dirs := []string{gameDir, filepath.Join(gameDir, "www")}
+	top, _ := os.ReadDir(gameDir)
+	for _, e := range top {
+		if strings.EqualFold(e.Name(), "Resources") {
+			dirs = append(dirs, filepath.Join(gameDir, e.Name()))
+		}
+	}
 	for _, base := range slices.Clone(dirs) {
 		entries, _ := os.ReadDir(base)
 		for _, e := range entries {
@@ -293,12 +311,12 @@ func Slots(gameDir string) []Slot {
 	for _, dir := range dirs {
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
+			n, ok := slotOf(e.Name())
 			info, err := e.Info()
-			if err != nil || e.IsDir() || !isSlot(e.Name()) {
+			if err != nil || e.IsDir() || !ok {
 				continue
 			}
 			path := filepath.Join(dir, e.Name())
-			n, _ := strconv.Atoi(slotNumber.FindStringSubmatch(e.Name())[1])
 			_, err = os.Stat(path + ".bak")
 			out = append(out, Slot{path, e.Name(), n, info.ModTime(), err == nil})
 		}

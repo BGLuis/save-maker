@@ -120,3 +120,40 @@ func TestSlotsIncludeNumberedEasySave(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestSlotsOfPixelGameMakerMV(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Resources", "save")
+	for _, n := range []string{"play_10.json", "play_2.json", "config.json", "play_x.json", "replay_3.json"} {
+		touch(t, filepath.Join(dir, n), "x")
+	}
+	// A cópia feita aqui também precisa aparecer na lista.
+	if _, _, err := Duplicate(filepath.Join(dir, "play_2.json")); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range Slots(root) {
+		got = append(got, s.Filename)
+	}
+	if want := "play_2.1.json play_2.json play_10.json"; strings.Join(got, " ") != want {
+		t.Errorf("%v, esperava %s", got, want)
+	}
+	if got := GameDir(dir); got != root {
+		t.Errorf("raiz %s", got)
+	}
+	// O GameDir sobe da pasta com qualquer grafia, então a lista precisa achá-la também.
+	for _, name := range []string{"play_1.json", "file2.rpgsave"} {
+		save := touch(t, filepath.Join(t.TempDir(), "jogo", "resources", "save", name), "x")
+		if got := Slots(GameDir(filepath.Dir(save))); len(got) != 1 || got[0].Path != save {
+			t.Errorf("%s em minúsculas: %+v", name, got)
+		}
+	}
+	// No macOS, Contents/Resources é a pasta de dados de qualquer jogo.
+	if got, want := GameDir(filepath.Join(root, "Contents", "Resources", "save")), filepath.Join(root, "Contents", "Resources"); got != want {
+		t.Errorf("raiz %s, esperava %s", got, want)
+	}
+	// Fora da pasta de saves, Resources é uma pasta como outra qualquer.
+	if got := GameDir(filepath.Join(root, "Resources")); got != filepath.Join(root, "Resources") {
+		t.Errorf("raiz %s", got)
+	}
+}

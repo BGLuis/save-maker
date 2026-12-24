@@ -231,6 +231,10 @@ func load(read source) *DB {
 		sys.names("switches", db.switches)
 		sys.names("variables", db.variables)
 	}
+	if project := readObject(read, "project.json"); project != nil {
+		found = nestedNames(project, "switchList", db.switches) || found
+		found = nestedNames(project, "variableList", db.variables) || found
+	}
 	found = db.Wolf.load(read) || found
 	if !found {
 		return nil
@@ -383,13 +387,36 @@ func readRuby(read source, base string) any {
 	return nil
 }
 
-func readSystem(read source) *record {
-	if data := read("System.json"); data != nil {
-		if v, err := ojson.Parse(data); err == nil {
-			if o, ok := v.(*ojson.Object); ok {
-				return &record{json: o}
-			}
+func readObject(read source, name string) *ojson.Object {
+	v, _ := ojson.Parse(read(name))
+	o, _ := v.(*ojson.Object)
+	return o
+}
+
+// nestedNames lê do project.json do Pixel Game Maker MV uma lista de nomes separada em
+// pastas, que têm folder e children. Devolve false se não houver a lista.
+func nestedNames(o *ojson.Object, key string, into map[int]string) bool {
+	v, _ := o.Get(key)
+	list, ok := v.(*ojson.Array)
+	if !ok {
+		return false
+	}
+	for _, v := range list.Items {
+		item, ok := v.(*ojson.Object)
+		if !ok || nestedNames(item, "children", into) {
+			continue
 		}
+		rec := record{json: item}
+		if id, ok := rec.int("id"); ok {
+			into[id] = strings.TrimSpace(rec.text("name"))
+		}
+	}
+	return true
+}
+
+func readSystem(read source) *record {
+	if o := readObject(read, "System.json"); o != nil {
+		return &record{json: o}
 	}
 	if o, ok := readRuby(read, "System").(*marshal.Object); ok {
 		return &record{ruby: o}

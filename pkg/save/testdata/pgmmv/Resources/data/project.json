@@ -1,0 +1,71 @@
+{
+	"version": "1.0.6",
+	"gameInformation": {
+		"title": "Jogo de teste"
+	},
+	"variableList": [
+		{
+			"folder": false,
+			"id": 6,
+			"initialValue": 0,
+			"memo": "",
+			"name": "No. of Players",
+			"toBeSaved": true
+		},
+		{
+			"children": [
+				{
+					"folder": false,
+					"id": 2008,
+					"initialValue": 0,
+					"memo": "",
+					"name": "Dinheiro",
+					"toBeSaved": true
+				},
+				{
+					"children": [
+						{
+							"folder": false,
+							"id": 2010,
+							"initialValue": 0,
+							"memo": "",
+							"name": "Vidas",
+							"toBeSaved": true
+						}
+					],
+					"folder": true,
+					"id": 2009,
+					"name": "Mais fundo"
+				}
+			],
+			"folder": true,
+			"id": 2007,
+			"name": "Pasta"
+		}
+	],
+	"switchList": [
+		{
+			"folder": false,
+			"id": 13,
+			"initialValue": 0,
+			"memo": "",
+			"name": "Check File",
+			"toBeSaved": true
+		},
+		{
+			"children": [
+				{
+					"folder": false,
+					"id": 2002,
+					"initialValue": 0,
+					"memo": "",
+					"name": "Porta aberta",
+					"toBeSaved": true
+				}
+			],
+			"folder": true,
+			"id": 2001,
+			"name": "Cenas"
+		}
+	]
+}

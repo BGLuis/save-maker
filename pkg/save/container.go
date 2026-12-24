@@ -296,16 +296,19 @@ func breakLines(text []byte, width int, eol string) []byte {
 func decodeJSON(data []byte) (v any, box container, err error) {
 	err = unwrap(data, maxInflated, func(data []byte, at container) (ok bool) {
 		box = at
-		v, ok = parseJSON(data)
-		return ok
+		v, err = parseJSON(data)
+		return err == nil
 	})
 	return v, box, err
 }
 
 // parseJSON ignora os bytes nulos que o buffer_save do GameMaker deixa no fim.
-func parseJSON(data []byte) (any, bool) {
+func parseJSON(data []byte) (any, error) {
 	v, err := ojson.Parse(bytes.TrimSpace(bytes.TrimRight(data, "\x00")))
-	return v, err == nil && isContainerNode(v)
+	if err == nil && !isContainerNode(v) {
+		err = errNotJSON
+	}
+	return v, err
 }
 
 func isContainerNode(v any) bool {

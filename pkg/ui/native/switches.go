@@ -366,7 +366,9 @@ func holdsText(doc save.Document, id int) bool {
 func tryVariable(doc save.Document, engine string, id int, text string) (string, error) {
 	current := variableValue(doc, id)
 	number := current != "" && current != "true" && current != "false" && !holdsText(doc, id)
-	if number || current == "" && !holdsText(doc, id) {
+	if engine == enginePGMMV {
+		text = trimNumber(text)
+	} else if number || current == "" && !holdsText(doc, id) {
 		text = plainNumber(text)
 	}
 	// O JSON aceitaria zeros à esquerda, que o jogo não sabe ler de volta.
@@ -408,10 +410,17 @@ func isJSON(engine string) bool {
 	return strings.HasSuffix(engine, "MV") || strings.HasSuffix(engine, "MZ") || engine == "JSON genérico"
 }
 
+// enginePGMMV guarda todas as variáveis como decimais: nele, o ponto nunca é de milhar.
+const enginePGMMV = "Pixel Game Maker MV"
+
+func trimNumber(text string) string {
+	return strings.Replace(strings.TrimSpace(text), "−", "-", 1)
+}
+
 // plainNumber tira de um número os espaços e os pontos de milhar do português,
 // que o save leria como casas decimais.
 func plainNumber(text string) string {
-	s := strings.Replace(strings.TrimSpace(text), "−", "-", 1)
+	s := trimNumber(text)
 	groups := strings.Split(strings.TrimPrefix(s, "-"), ".")
 	if len(groups) < 2 || len(groups[0]) > 3 || strings.HasPrefix(groups[0], "0") {
 		return s

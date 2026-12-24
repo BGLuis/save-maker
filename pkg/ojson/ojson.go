@@ -95,6 +95,9 @@ func AsInt(v any) (int, bool) {
 
 var errUnexpectedEnd = errors.New("json: fim inesperado")
 
+// ErrNotFinite indica um número que o JSON não tem, mas que alguns jogos gravam.
+var ErrNotFinite = errors.New("json: NaN ou Infinity")
+
 const maxDepth = 10000
 
 type parser struct {
@@ -159,6 +162,8 @@ func (p *parser) value() (any, error) {
 		return p.array()
 	case c == '"':
 		return p.str()
+	case p.literal("NaN"), p.literal("Infinity"), p.literal("-Infinity"):
+		return nil, ErrNotFinite
 	case c == '-' || (c >= '0' && c <= '9'):
 		return p.number()
 	case p.literal("true"):

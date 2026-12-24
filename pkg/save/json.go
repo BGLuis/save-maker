@@ -59,6 +59,10 @@ func bindJSON(text []byte, v any, box container, engine string, db *gamedb.DB) (
 	if err := d.bind(v); err != nil {
 		return nil, err
 	}
+	if engine == "" && isPGMMV(d.root) {
+		d.engine = enginePGMMV
+		return &pgmmvDoc{&genericDoc{d}}, nil
+	}
 	if party := d.root.Object("party"); party != nil {
 		if _, ok := party.Get("_gold"); ok || engine != "" {
 			if d.engine == "" {

@@ -45,3 +45,16 @@ func TestCatalogDescriptionsArePlainText(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// O project.json de um jogo cifrado não é JSON: os nomes ficam genéricos.
+func TestEncryptedPixelGameMakerProjectHasNoNames(t *testing.T) {
+	db := load(func(name string) []byte {
+		if name == "project.json" {
+			return []byte("enc\x01\x02")
+		}
+		return nil
+	})
+	if db != nil {
+		t.Errorf("%+v", db)
+	}
+}

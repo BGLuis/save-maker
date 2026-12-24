@@ -54,18 +54,21 @@ var engines = []struct {
 		"data.win", "game.unx", "assets/game.unx", "game.ios", "contents/resources/game.ios", "game.droid", "assets/game.droid",
 	}},
 	{engineUnreal, []string{"*.uproject", unrealTree}},
+	{enginePGMMV, []string{pgmmvData}},
 }
 
 const (
 	engineGodot     = "Godot"
 	engineGameMaker = "GameMaker"
 	engineUnreal    = "Unreal Engine"
+	enginePGMMV     = "Pixel Game Maker MV"
 	godotPack       = "*.pck com a marca do Godot"
 	unrealTree      = "pastas da Unreal"
+	pgmmvData       = "dados do Pixel Game Maker MV"
 )
 
 // notInSlime são os motores que o Slime não lê; o vazio é o não reconhecido.
-var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal}
+var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal, enginePGMMV}
 
 // isGodotPack confere a marca do arquivo: o Wwise, usado em jogos de outros
 // motores, também grava os sons em .pck.
@@ -135,6 +138,8 @@ func Inspect(path string) (Info, error) {
 	if err != nil {
 		return info, err
 	}
+	// São nomes comuns, que só juntos identificam o motor.
+	seen[pgmmvData] = seen["resources/data/info.json"] && seen["resources/data/project.json"]
 	for _, e := range engines {
 		if slices.ContainsFunc(e.marks, func(m string) bool { return seen[m] }) {
 			info.Engine = e.name

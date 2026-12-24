@@ -80,6 +80,7 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 
 	var doc Document
 	var docErr error
+	notFinite := false
 	err := unwrap(data, *budget, func(data []byte, box container) bool {
 		if !box.bare() {
 			*budget -= len(data)
@@ -100,10 +101,13 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 				return true
 			}
 		}
-		if v, ok := parseJSON(data); ok {
+		v, jsonErr := parseJSON(data)
+		if jsonErr == nil {
 			doc, docErr = bindJSON(data, v, box, jsonEngine, db)
 			return true
 		}
+		// Um INI também pode começar com [NaN], e um texto qualquer com Infinity.
+		notFinite = notFinite || jsonErr == ojson.ErrNotFinite && bytes.HasPrefix(bytes.TrimLeft(data, "\uFEFF \t\r\n"), []byte("{"))
 		if jsonEngine != "" {
 			return false
 		}
@@ -128,6 +132,10 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		return doc, docErr
 	case err == errNotJSON && needsSignature:
 		return openSigned(data, bare, ext, db)
+	case err == errNotJSON && notFinite:
+		return nil, errNotFinite
+	case err == errNotJSON && ext == ".json" && bytes.HasPrefix(data, []byte("enc")):
+		return nil, errPGMMVEncrypted
 	case err == errNotJSON && gvas.Wrapped(data):
 		return nil, gvas.ErrWrapped
 	case err == errNotJSON && ext == ".sav":
@@ -302,6 +310,8 @@ func jsonOf(d Document) *jsonDoc {
 	case *mvDoc:
 		return t.jsonDoc
 	case *genericDoc:
+		return t.jsonDoc
+	case *pgmmvDoc:
 		return t.jsonDoc
 	}
 	return nil
