@@ -158,6 +158,61 @@ func TestSpaceAroundTextLayersIsKept(t *testing.T) {
 	}
 }
 
+// Muitos codificadores quebram o base64 em linhas de 64 ou 76 colunas, e a edição
+// precisa quebrar o texto novo do mesmo jeito.
+func TestBase64KeepsItsLineBreaks(t *testing.T) {
+	text := `{"gold":77,"s":"` + strings.Repeat("abc", 100) + `"}`
+	broken := func(text, eol string, width int) []byte {
+		var lines []string
+		for line := range slices.Chunk(toBase64([]byte(text)), width) {
+			lines = append(lines, string(line))
+		}
+		return []byte(strings.Join(lines, eol))
+	}
+	edited := strings.Replace(text, "77", "123456789", 1)
+	for name, wrap := range map[string]func(text string) []byte{
+		"76 colunas com CRLF": func(text string) []byte { return append(broken(text, "\r\n", 76), "\r\n"...) },
+		"64 colunas com LF":   func(text string) []byte { return broken(text, "\n", 64) },
+		"CR":                  func(text string) []byte { return broken(text, "\r", 76) },
+		"dentro de gzip":      func(text string) []byte { return wrapIn(t, "gzip", broken(text, "\n", 76)) },
+		"dentro de base64":    func(text string) []byte { return broken(string(broken(text, "\n", 64)), "\r\n", 76) },
+	} {
+		d, err := Decode("a.dat", wrap(text), &gamedb.DB{})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if out, _ := d.Bytes(); !bytes.Equal(out, wrap(text)) {
+			t.Errorf("%s: sem edição, o arquivo mudou", name)
+		}
+		if err := d.SetGold(123456789); err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := d.Bytes(); !bytes.Equal(out, wrap(edited)) {
+			t.Errorf("%s: a edição mudou as quebras de linha", name)
+		}
+	}
+}
+
+// Repetir a quebra de um arquivo hostil a cada linha nova esgotaria a memória.
+func TestOddBase64LineBreaksAreNotRepeated(t *testing.T) {
+	json := `{"gold":7,"s":"` + strings.Repeat("abc", 100) + `"}`
+	text := string(toBase64([]byte(json)))
+	for name, raw := range map[string]string{
+		"quebra enorme":        text[:40] + strings.Repeat("\n", 1<<16) + text[40:80] + strings.Repeat("\n", 1<<16) + text[80:],
+		"primeira linha curta": text[:1] + "\r\n" + text[1:],
+	} {
+		d, err := Decode("a.dat", []byte(raw), &gamedb.DB{})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if out, _ := d.Bytes(); string(out) != text {
+			t.Errorf("%s: %d bytes, esperava %d", name, len(out), len(text))
+		}
+	}
+}
+
 func toBase64(data []byte) []byte { return layerNamed("base64").wrap(data) }
 
 // Toda edição oferecida pela interface precisa sobreviver a gravar e reabrir.

@@ -86,8 +86,13 @@ type container struct {
 	pack  *pack // ZIP ou TAR que guarda o arquivo com essas camadas
 }
 
-// pad são os espaços em volta de uma camada em texto, que precisam voltar ao arquivo.
-type pad struct{ head, tail string }
+// pad são os espaços de uma camada em texto, que precisam voltar ao arquivo: os que
+// ficam em volta e a quebra de linha eol a cada width caracteres, se houver.
+type pad struct {
+	head, tail string
+	width      int
+	eol        string
+}
 
 func (c container) String() string {
 	return strings.Join(append([]string{c.outer}, c.inner...), "+")
@@ -240,6 +245,9 @@ func unwrap(data []byte, limit int, try func(data []byte, box container) bool) e
 			if limit -= len(out); limit < 0 || len(out) > maxLayer {
 				return errTooLarge
 			}
+			if l.text {
+				around.width, around.eol = lineBreaks(text)
+			}
 			if err := walk(out, box.add(l, around), depth+1); err != errNotJSON {
 				return err
 			}
@@ -252,7 +260,37 @@ func unwrap(data []byte, limit int, try func(data []byte, box container) bool) e
 func trimSpace(data []byte) ([]byte, pad) {
 	left := bytes.TrimLeftFunc(data, unicode.IsSpace)
 	text := bytes.TrimRightFunc(left, unicode.IsSpace)
-	return text, pad{string(data[:len(data)-len(left)]), string(left[len(text):])}
+	return text, pad{head: string(data[:len(data)-len(left)]), tail: string(left[len(text):])}
+}
+
+// lineBreaks diz a cada quantos caracteres o texto quebra de linha, e com o quê. As
+// quebras irregulares ficam de fora: repetidas no texto editado, as de um arquivo
+// hostil esgotariam a memória.
+func lineBreaks(text []byte) (width int, eol string) {
+	width = bytes.IndexAny(text, "\r\n")
+	if width < 0 {
+		return 0, ""
+	}
+	for _, eol := range []string{"\r\n", "\n", "\r"} {
+		if bytes.HasPrefix(text[width:], []byte(eol)) {
+			if bytes.Equal(breakLines(bytes.ReplaceAll(text, []byte(eol), nil), width, eol), text) {
+				return width, eol
+			}
+			break
+		}
+	}
+	return 0, ""
+}
+
+func breakLines(text []byte, width int, eol string) []byte {
+	out := make([]byte, 0, len(text)+len(text)/width*len(eol))
+	for line := range slices.Chunk(text, width) {
+		if len(out) > 0 {
+			out = append(out, eol...)
+		}
+		out = append(out, line...)
+	}
+	return out
 }
 
 func decodeJSON(data []byte) (v any, box container, err error) {
@@ -290,7 +328,11 @@ func (c container) wrap(data []byte) []byte {
 	for i, name := range slices.Backward(names) {
 		data = layerNamed(name).wrap(data)
 		if i < len(c.pads) && c.pads[i] != (pad{}) {
-			data = slices.Concat([]byte(c.pads[i].head), data, []byte(c.pads[i].tail))
+			p := c.pads[i]
+			if p.width > 0 {
+				data = breakLines(data, p.width, p.eol)
+			}
+			data = slices.Concat([]byte(p.head), data, []byte(p.tail))
 		}
 	}
 	if c.pack != nil {
