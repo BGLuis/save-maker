@@ -178,3 +178,30 @@ func TestSlotsOfPixelGameMakerMV(t *testing.T) {
 		t.Errorf("raiz %s", got)
 	}
 }
+
+// Outros motores também gravam em .dat, inclusive arquivos que não são saves.
+func TestSlotsOfVisionaire(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Deponia", "Savegames")
+	for _, n := range []string{"savegame10.dat", "SaveGame02.DAT", "savegame02.dat.bak", "savegame.dat", "savegame1x.dat", "mysavegame1.dat",
+		"savegame03.png", "Game.dat", "DataBase.dat", "save1.dat", "file2.dat", "slot3.dat"} {
+		touch(t, filepath.Join(dir, n), "x")
+	}
+	// A cópia feita aqui também precisa aparecer na lista.
+	if _, _, err := Duplicate(filepath.Join(dir, "savegame10.dat")); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range Slots(GameDir(dir)) {
+		got = append(got, s.Filename)
+	}
+	if want := "SaveGame02.DAT savegame10.1.dat savegame10.dat"; strings.Join(got, " ") != want {
+		t.Errorf("%v, esperava %s", got, want)
+	}
+	// Os jogos do Visionaire em geral guardam os saves em Savegames, dentro da pasta com
+	// o nome do jogo. Na Unreal, a pasta de fora é Saved, que também não diz qual é o jogo.
+	for path, want := range map[string]string{"Deponia/Savegames": "Deponia", "Foo/savegames": "Foo", "Hogwarts/Saved/SaveGames": "SaveGames"} {
+		if got := Title(GameDir(filepath.Join(t.TempDir(), filepath.FromSlash(path))), ""); got != want {
+			t.Errorf("título de %s: %q, esperava %q", path, got, want)
+		}
+	}
+}

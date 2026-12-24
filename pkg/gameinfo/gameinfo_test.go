@@ -138,6 +138,26 @@ func TestInspectSmileGameBuilder(t *testing.T) {
 	}
 }
 
+func TestInspectVisionaire(t *testing.T) {
+	for _, c := range []struct{ name, content, engine string }{
+		{"data.vis", "VIS3\x00\x00\x03\xE8", "Visionaire Studio"},
+		{"Jogo.VIS", "VIS5\x00\x00\x03\xE8", "Visionaire Studio"},
+		{"nuvens.vis", "V5D\n\x00\x00\x00\x00", ""}, // o Vis5D e outros programas usam a extensão
+		{"curto.vis", "VIS", ""},
+		{"savegame01.dat", "VIS3\x00\x00\x00\x02", ""}, // um save sozinho não é o jogo
+	} {
+		root := t.TempDir()
+		os.WriteFile(filepath.Join(root, c.name), []byte(c.content), 0o644)
+		info, err := Inspect(root)
+		if err != nil || info.Engine != c.engine {
+			t.Errorf("%s: %q, esperava %q (%v)", c.name, info.Engine, c.engine, err)
+		}
+		if strings.Contains(strings.Join(info.Steps, "\n"), "slime") {
+			t.Errorf("%s: o Slime não traduz jogos do Visionaire: %v", c.name, info.Steps)
+		}
+	}
+}
+
 func TestInspectSuggestsDecryptFromASaveFile(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"www/js/rpg_core.js", "www/save/file1.rpgsave", "www/img/a.rpgmvp"} {

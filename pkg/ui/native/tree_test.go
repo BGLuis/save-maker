@@ -329,7 +329,7 @@ func TestTreeHugeArray(t *testing.T) {
 // CheckNode tem de recusar exatamente o que SetNode recusa, sem mudar o save.
 func TestTreeCheckNodeAgreesWithSetNode(t *testing.T) {
 	files := []string{"../../save/testdata/easysave.es3", "../../save/testdata/gamemaker.ini"}
-	for _, pattern := range []string{"../../save/testdata/gvas/*", "../../save/testdata/nrbf/*", "../../godot/testdata/*"} {
+	for _, pattern := range []string{"../../save/testdata/gvas/*", "../../save/testdata/nrbf/*", "../../save/testdata/visionaire/*", "../../godot/testdata/*"} {
 		found, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
