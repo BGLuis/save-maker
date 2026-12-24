@@ -176,8 +176,11 @@ func TestSlotsOfVisionaire(t *testing.T) {
 	if want := "SaveGame02.DAT savegame10.1.dat savegame10.dat"; strings.Join(got, " ") != want {
 		t.Errorf("%v, esperava %s", got, want)
 	}
-	// Todo jogo do Visionaire guarda os saves numa pasta com esse nome.
-	if got := Title(GameDir(dir), ""); got != "Deponia" {
-		t.Errorf("título %q", got)
+	// Os jogos do Visionaire em geral guardam os saves em Savegames, dentro da pasta com
+	// o nome do jogo. Na Unreal, a pasta de fora é Saved, que também não diz qual é o jogo.
+	for path, want := range map[string]string{"Deponia/Savegames": "Deponia", "Foo/savegames": "Foo", "Hogwarts/Saved/SaveGames": "SaveGames"} {
+		if got := Title(GameDir(filepath.Join(t.TempDir(), filepath.FromSlash(path))), ""); got != want {
+			t.Errorf("título de %s: %q, esperava %q", path, got, want)
+		}
 	}
 }

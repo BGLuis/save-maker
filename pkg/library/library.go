@@ -124,7 +124,7 @@ var (
 )
 
 func generic(name string) bool {
-	names := []string{"", ".", "data", "www", "fixtures", "tests", "default", "temp", "tmp", "jogo", "game", "savegames"}
+	names := []string{"", ".", "data", "www", "fixtures", "tests", "default", "temp", "tmp", "jogo", "game", "savegames", "saved"}
 	return saveStem.MatchString(name) || isSaveDir(name) || slices.Contains(names, strings.ToLower(name))
 }
 
