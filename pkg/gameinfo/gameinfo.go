@@ -55,6 +55,7 @@ var engines = []struct {
 	}},
 	{engineUnreal, []string{"*.uproject", unrealTree}},
 	{enginePGMMV, []string{pgmmvData}},
+	{engineVisionaire, []string{visionairePack}},
 }
 
 const (
@@ -65,15 +66,23 @@ const (
 	godotPack       = "*.pck com a marca do Godot"
 	unrealTree      = "pastas da Unreal"
 	pgmmvData       = "dados do Pixel Game Maker MV"
+
+	engineVisionaire = "Visionaire Studio"
+	visionairePack   = "*.vis com a marca do Visionaire"
 )
 
 // notInSlime são os motores que o Slime não lê; o vazio é o não reconhecido.
-var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal, enginePGMMV}
+var notInSlime = []string{"", engineGodot, engineGameMaker, engineUnreal, enginePGMMV, engineVisionaire}
 
 // isGodotPack confere a marca do arquivo: o Wwise, usado em jogos de outros
 // motores, também grava os sons em .pck.
-func isGodotPack(path string) bool {
-	if !strings.EqualFold(filepath.Ext(path), ".pck") {
+func isGodotPack(path string) bool { return hasMagic(path, ".pck", "GDPC") }
+
+// isVisionairePack também confere a marca: o Vis5D e outros programas usam .vis.
+func isVisionairePack(path string) bool { return hasMagic(path, ".vis", "VIS3", "VIS5") }
+
+func hasMagic(path, ext string, magics ...string) bool {
+	if !strings.EqualFold(filepath.Ext(path), ext) {
 		return false
 	}
 	f, err := os.Open(path)
@@ -83,7 +92,7 @@ func isGodotPack(path string) bool {
 	defer f.Close()
 	magic := make([]byte, 4)
 	_, err = io.ReadFull(f, magic)
-	return err == nil && string(magic) == "GDPC"
+	return err == nil && slices.Contains(magics, string(magic))
 }
 
 // isUnreal reconhece as pastas de um jogo da Unreal. A extensão .pak sozinha não
@@ -126,6 +135,9 @@ func Inspect(path string) (Info, error) {
 		seen["*"+filepath.Ext(rel)] = true
 		if isGodotPack(p) {
 			seen[godotPack] = true
+		}
+		if isVisionairePack(p) {
+			seen[visionairePack] = true
 		}
 		if isUnreal(rel) {
 			seen[unrealTree] = true

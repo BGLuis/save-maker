@@ -157,3 +157,27 @@ func TestSlotsOfPixelGameMakerMV(t *testing.T) {
 		t.Errorf("raiz %s", got)
 	}
 }
+
+// Outros motores também gravam em .dat, inclusive arquivos que não são saves.
+func TestSlotsOfVisionaire(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Deponia", "Savegames")
+	for _, n := range []string{"savegame10.dat", "SaveGame02.DAT", "savegame02.dat.bak", "savegame.dat", "savegame1x.dat", "mysavegame1.dat",
+		"savegame03.png", "Game.dat", "DataBase.dat", "save1.dat", "file2.dat", "slot3.dat"} {
+		touch(t, filepath.Join(dir, n), "x")
+	}
+	// A cópia feita aqui também precisa aparecer na lista.
+	if _, _, err := Duplicate(filepath.Join(dir, "savegame10.dat")); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range Slots(GameDir(dir)) {
+		got = append(got, s.Filename)
+	}
+	if want := "SaveGame02.DAT savegame10.1.dat savegame10.dat"; strings.Join(got, " ") != want {
+		t.Errorf("%v, esperava %s", got, want)
+	}
+	// Todo jogo do Visionaire guarda os saves numa pasta com esse nome.
+	if got := Title(GameDir(dir), ""); got != "Deponia" {
+		t.Errorf("título %q", got)
+	}
+}
