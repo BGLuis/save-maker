@@ -354,6 +354,7 @@ func TestToolImportAfterSavingABackup(t *testing.T) {
 	h.a.saveDialog = func(string, string) (string, error) { return path, nil }
 	h.Key(ui.Cmd|ui.Shift, ui.KeyS)
 	h.deliver()
+	h.has("Salvo como SaveFile.es3 (o anterior ficou na cópia .bak.bak)")
 	h.a.screen = gameView
 	h.Frame()
 	h.tlImport(exported, path)

@@ -74,6 +74,9 @@ func (a *app) saveCopy(path string) {
 	}
 	d.name = library.Printable(filepath.Base(d.f.Path))
 	a.notice = "Salvo como " + d.name
+	if kept := strings.TrimPrefix(d.f.Backup, d.f.Path); kept != "" && kept != ".bak" {
+		a.notice += " (o anterior ficou na cópia " + kept + ")"
+	}
 	if err := a.lib.Opened(d.f.Path, d.f.Doc.Engine(), d.f.DB.Title, d.f.DB.Dir); err != nil {
 		a.notice += ", mas a biblioteca não foi gravada: " + library.Printable(err.Error())
 	}
