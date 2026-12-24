@@ -53,8 +53,8 @@ type Switch struct {
 	Value bool
 }
 
-// Variable é uma variável global. Fixed marca valores compostos, que só podem
-// ser vistos.
+// Variable é uma variável global. Fixed marca as que só podem ser vistas: valores
+// compostos ou que o jogo recalcula.
 type Variable struct {
 	ID    int
 	Name  string

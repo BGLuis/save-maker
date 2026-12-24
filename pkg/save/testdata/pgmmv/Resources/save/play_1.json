@@ -29,7 +29,7 @@
     "playData": {
         "switchList": [
             {
-                "id": 2002,
+                "id": 2050,
                 "value": false
             },
             {
@@ -38,7 +38,7 @@
                 "readOnly": true
             },
             {
-                "id": 2050,
+                "id": 2002,
                 "value": true
             }
         ],

@@ -105,13 +105,15 @@ func TestInspectPixelGameMakerMV(t *testing.T) {
 			t.Errorf("o Slime não traduz jogos do Pixel Game Maker MV: %v", info.Steps)
 		}
 	}
-	// info.json é um nome comum: sozinho não identifica o motor.
-	root := t.TempDir()
-	p := filepath.Join(root, "Resources", "data", "info.json")
-	os.MkdirAll(filepath.Dir(p), 0o755)
-	os.WriteFile(p, []byte("{}"), 0o644)
-	if info, err := Inspect(root); err != nil || info.Engine != "" {
-		t.Errorf("só info.json: %q (%v)", info.Engine, err)
+	// São nomes comuns: um deles sozinho não identifica o motor.
+	for _, name := range []string{"info.json", "project.json"} {
+		root := t.TempDir()
+		p := filepath.Join(root, "Resources", "data", name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("{}"), 0o644)
+		if info, err := Inspect(root); err != nil || info.Engine != "" {
+			t.Errorf("só %s: %q (%v)", name, info.Engine, err)
+		}
 	}
 }
 

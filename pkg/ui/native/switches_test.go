@@ -340,6 +340,18 @@ func TestRecalculatedVariableDoesNotPointToTheTree(t *testing.T) {
 	h.has("O jogo recalcula este valor: ele só pode ser visto.")
 }
 
+// Neste motor toda variável é decimal: 1.125 não é mil cento e vinte e cinco.
+func TestDecimalVariableKeepsItsPoint(t *testing.T) {
+	h := openSwitches(t, "../../save/testdata/pgmmv/Resources/save/play_1.json")
+	h.click("Variáveis")
+	for text, want := range map[string]string{"1.125": "1.125", " −2.500 ": "-2.5"} {
+		h.swEnter("Valor de 2010 Vidas", text)
+		if got := h.swVar(2010); got != want {
+			t.Errorf("%q virou %q, esperava %q", text, got, want)
+		}
+	}
+}
+
 func TestShowSwitchAndVariable(t *testing.T) {
 	h := openSwitches(t, swSave(t))
 	h.typeInto("Filtro", "Porta")

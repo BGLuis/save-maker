@@ -18,7 +18,7 @@ func TestPGMMVShowsProjectListsByID(t *testing.T) {
 		t.Fatalf("motor %q", d.Engine())
 	}
 	// O switch 13 é do motor, que o recalcula: não é oferecido para edição.
-	wantSwitches := []Switch{{2002, "Porta aberta", false}, {2050, "Switch #2050", true}}
+	wantSwitches := []Switch{{2002, "Porta aberta", true}, {2050, "Switch #2050", false}}
 	if got := d.Switches(); len(got) != 2 || got[0] != wantSwitches[0] || got[1] != wantSwitches[1] {
 		t.Errorf("switches: %+v", got)
 	}
@@ -59,8 +59,10 @@ func TestPGMMVEditsOnlyTheChosenValue(t *testing.T) {
 		old, next string
 	}{
 		"inteiro digitado vira decimal": {func(d Document) error { return d.SetVariable(2010, " 42 ") }, `"value": 3.0`, `"value": 42.0`},
+		"zero com expoente enorme":      {func(d Document) error { return d.SetVariable(2010, "0e999") }, `"value": 3.0`, `"value": 0.0`},
+		"dígitos demais com expoente":   {func(d Document) error { return d.SetVariable(2010, "1"+strings.Repeat("0", 320)+"e-320") }, `"value": 3.0`, `"value": 1.0`},
 		"decimal":                       {func(d Document) error { return d.SetVariable(2008, "2.25") }, `"value": 0.5`, `"value": 2.25`},
-		"switch":                        {func(d Document) error { return d.SetSwitch(2002, true) }, `"value": false`, `"value": true`},
+		"switch":                        {func(d Document) error { return d.SetSwitch(2050, true) }, `"value": false`, `"value": true`},
 	} {
 		f := mustOpen(t, pgmmvSample)
 		mustEdit(t, f, c.edit)
@@ -172,6 +174,11 @@ func TestPGMMVExplainsWhatItCannotOpen(t *testing.T) {
 		_, err := Decode("play_1.json", []byte(strings.Replace(string(raw), "0.5", v, 1)), &gamedb.DB{})
 		if err != errNotFinite {
 			t.Errorf("%s: %v", v, err)
+		}
+	}
+	for _, start := range []string{"\uFEFF", " \r\n"} {
+		if _, err := Decode("play_1.json", []byte(start+`{"a":NaN}`), &gamedb.DB{}); err != errNotFinite {
+			t.Errorf("começando com %q: %v", start, err)
 		}
 	}
 	if _, err := Decode("play_1.json", []byte("enc\x01\x02\x03\x04binário"), &gamedb.DB{}); err != errPGMMVEncrypted {

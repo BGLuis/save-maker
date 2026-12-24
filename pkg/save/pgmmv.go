@@ -1,6 +1,7 @@
 package save
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -123,10 +124,16 @@ func pgmmvNumber(text string, decimal bool) (string, error) {
 		}
 		return n, nil
 	}
-	if _, err := strconv.ParseFloat(n, 64); err != nil {
+	f, err := strconv.ParseFloat(n, 64)
+	if err != nil {
 		return "", errors.New("número grande demais para o jogo")
 	}
-	if !isDecimal(n) {
+	// Ele também recusa zeros como 0e999: o número é gravado na forma mais curta.
+	short, err := json.Marshal(f)
+	if err != nil {
+		return "", err
+	}
+	if n = string(short); !isDecimal(n) {
 		n += ".0"
 	}
 	return n, nil
