@@ -151,20 +151,32 @@ func TestSGBUntouchedInsideLayers(t *testing.T) {
 // Com itens ou outra lista antes do dinheiro, a posição dele não é conhecida: mudar o
 // que está lá estragaria o save.
 func TestSGBMoneyIsAbsentWhenItsPlaceIsUnknown(t *testing.T) {
-	for _, before := range [][]int32{{1, 0}, {0, 1}} {
-		f := openSample(t, sgbSample(before...))
+	data := sgbSample()
+	end := 16 + int(binary.LittleEndian.Uint32(data[12:]))
+	// O bloco 1 sem os últimos cut bytes: o que vem depois dele já é o bloco 2.
+	shorter := func(cut int) []byte {
+		return slices.Concat(data[:12], sized(data[16:end-cut]), data[end:])
+	}
+	for before, data := range map[string][]byte{
+		"primeira palavra":        sgbSample(1, 0),
+		"segunda palavra":         sgbSample(0, 1),
+		"fim depois das palavras": shorter(7),
+		"fim no meio do dinheiro": shorter(4),
+		"fim nos personagens":     shorter(15),
+	} {
+		f := openSample(t, data)
 		if n, ok := f.Doc.Gold(); ok {
-			t.Errorf("%v: dinheiro %d", before, n)
+			t.Errorf("%s: dinheiro %d", before, n)
 		}
 		if f.Doc.SetGold(1) == nil || f.Doc.(Tree).SetNode([]string{"Dinheiro"}, "1") == nil {
-			t.Errorf("%v: o dinheiro foi gravado", before)
+			t.Errorf("%s: o dinheiro foi gravado", before)
 		}
 		nodes, _ := f.Doc.(Tree).Children(nil)
 		if slices.ContainsFunc(nodes, func(n Node) bool { return n.Key == "Dinheiro" }) {
-			t.Errorf("%v: o dinheiro aparece na árvore", before)
+			t.Errorf("%s: o dinheiro aparece na árvore", before)
 		}
 		if got := f.Doc.Actors(); len(got) != 2 {
-			t.Errorf("%v: os personagens sumiram", before)
+			t.Errorf("%s: os personagens sumiram", before)
 		}
 	}
 }
@@ -224,6 +236,11 @@ func TestSGBRefusesDamagedFiles(t *testing.T) {
 	}
 	block2 := 12 + 4 + int(binary.LittleEndian.Uint32(data[12:]))
 	many := make([]byte, 1<<20+1)
+	party := words(1025)
+	for range 1025 {
+		party = append(party, sized(make([]byte, 36))...)
+	}
+	army := slices.Concat([]byte("YUKRDATA"), words(1), sized(party), sized(words(0, 0)), sized())
 	crowded := slices.Concat([]byte("YUKRDATA"), words(1), sized(words(0)), sized(sized(many), words(0)), sized())
 	for _, c := range []struct {
 		name string
@@ -237,6 +254,7 @@ func TestSGBRefusesDamagedFiles(t *testing.T) {
 		{"bloco negativo", patched(12, -1), "bloco 1"},
 		{"bloco maior que o arquivo", patched(12, math.MaxInt32), "bloco 1"},
 		{"personagens demais", patched(16, math.MaxInt32), "personagens"},
+		{"personagens bem formados demais", army, "personagens"},
 		{"personagens negativos", patched(16, -1), "personagens"},
 		{"personagem negativo", patched(20, -1), "personagem 1"},
 		{"personagem curto", patched(20, 35), "personagem 1"},
