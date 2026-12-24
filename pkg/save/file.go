@@ -33,10 +33,14 @@ type File struct {
 	saved      []byte
 	dirty      bool
 	backedUp   bool
+	password   string // vazia num save que abre sem ela
 }
 
 // Open abre um save e procura o banco de dados do jogo ao lado dele.
-func Open(path string) (*File, error) {
+func Open(path string) (*File, error) { return OpenWithPassword(path, "") }
+
+// OpenWithPassword abre também o save que Open recusa com ErrPassword.
+func OpenWithPassword(path, password string) (*File, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -46,11 +50,11 @@ func Open(path string) (*File, error) {
 		return nil, err
 	}
 	db := gamedb.Discover(abs)
-	doc, err := Decode(filepath.Base(path), data, db)
+	doc, err := DecodeWithPassword(filepath.Base(path), data, password, db)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
-	f := &File{Path: abs, Doc: doc, DB: db}
+	f := &File{Path: abs, Doc: doc, DB: db, password: password}
 	if f.saved, err = doc.snapshot(); err != nil {
 		return nil, err
 	}
@@ -60,8 +64,27 @@ func Open(path string) (*File, error) {
 // Decode identifica o formato pelo conteúdo, abrindo as camadas de compressão e os
 // pacotes ZIP e TAR, e, na falta de assinatura, pela extensão.
 func Decode(name string, data []byte, db *gamedb.DB) (Document, error) {
+	return DecodeWithPassword(name, data, "", db)
+}
+
+// DecodeWithPassword é Decode com a senha a usar se data parecer cifrado.
+func DecodeWithPassword(name string, data []byte, password string, db *gamedb.DB) (Document, error) {
+	encrypted := es3Encrypted(data)
+	if encrypted && password != "" {
+		return openLockedES3(data, password)
+	}
 	budget := maxInflated
-	return decode(name, data, nil, &budget, db)
+	doc, err := decode(name, data, nil, &budget, db)
+	// Os bytes cifrados às vezes parecem outro formato, danificado.
+	if err != nil && encrypted && strings.EqualFold(filepath.Ext(name), ".es3") {
+		return nil, ErrPassword
+	}
+	return doc, err
+}
+
+// Reread decodifica outra versão do save aberto, com a senha dele.
+func (f *File) Reread(name string, data []byte, db *gamedb.DB) (Document, error) {
+	return DecodeWithPassword(name, data, f.password, db)
 }
 
 // decode abre o arquivo name, tirado do pacote in se in não for nil, e desconta
@@ -140,8 +163,10 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		return nil, gvas.ErrWrapped
 	case err == errNotJSON && ext == ".sav":
 		return nil, wolf.ErrNotSave
+	case err == errNotJSON && ext == ".es3" && es3Encrypted(data):
+		return nil, errES3Packed
 	case err == errNotJSON && ext == ".es3":
-		return nil, errES3Encrypted
+		return nil, errES3Unreadable
 	case err == errNotJSON && ext == ".ini":
 		return nil, errNotINI
 	}
@@ -249,7 +274,7 @@ func (f *File) Save(dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := Decode(filepath.Base(dst), data, f.DB); err != nil {
+	if _, err := f.Reread(filepath.Base(dst), data, f.DB); err != nil {
 		return fmt.Errorf("o save gerado não pôde ser relido e não foi gravado: %w", err)
 	}
 	if dst != f.Path || !f.backedUp {
@@ -327,8 +352,8 @@ func (f *File) ExportTo(path string) error {
 }
 
 // Export devolve o save em JSON legível. Só o de MV, MZ, JSON genérico e Easy
-// Save 3 pode ser importado de volta; os outros formatos geram, para consulta, a
-// árvore de dados inteira ou, se não a oferecem, um resumo.
+// Save 3 sem senha pode ser importado de volta; os outros formatos geram, para
+// consulta, a árvore de dados inteira ou, se não a oferecem, um resumo.
 func (f *File) Export() []byte {
 	out := ojson.NewObject()
 	if d := jsonOf(f.Doc); d != nil {
@@ -347,6 +372,9 @@ func (f *File) Export() []byte {
 		out.Set("compression", d.box.String())
 		if d.box.pack != nil {
 			out.Set("archive", d.box.pack.String())
+		}
+		if d.lock != nil {
+			out.Set("encrypted", true)
 		}
 		out.Set("data", d.export())
 		return ojson.MarshalIndent(out)
@@ -422,6 +450,9 @@ func Import(data []byte, compression string) ([]byte, error) {
 	stored, hasBox := field(root, "compression").(string)
 	if archive, ok := field(root, "archive").(string); ok && hasBox && compression == "" {
 		return nil, fmt.Errorf("este JSON saiu de um pacote (%s), que o import não refaz; para gerar só o arquivo do save e colocá-lo no pacote, use --compression %s", archive, stored)
+	}
+	if encrypted, _ := field(root, "encrypted").(bool); encrypted && hasBox {
+		return nil, errES3Import
 	}
 	if !hasBox && compression == "" {
 		return nil, errors.New("o JSON não informa a compressão de origem; indique uma com --compression")

@@ -1,0 +1,323 @@
+package save
+
+import (
+	"bytes"
+	"crypto/pbkdf2"
+	"crypto/sha1"
+	"encoding/hex"
+	"errors"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/BGLuis/save-maker/pkg/gamedb"
+)
+
+// Senha inventada para os testes, com acento de propósito: a chave sai dos bytes em UTF-8.
+const testPassword = "teste-çã-7f3a"
+
+var testIV = []byte("\x9e\x01\xc4\x7a\x33\xf0\x5b\x88\x12\xee\x4d\x90\xa7\x6c\xd5\x2f")
+
+func lockES3(t testing.TB, password string, plain []byte) []byte {
+	t.Helper()
+	lock, err := newES3Lock(password, testIV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lock.encrypt(plain)
+}
+
+func writeES3(t *testing.T, data []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "SaveFile.es3")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func unlockES3(t *testing.T, path string) *File {
+	t.Helper()
+	f, err := OpenWithPassword(path, testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// opensslES3 faz com o openssl o que o Easy Save faria, para que um engano no nosso
+// código não se confirme sozinho.
+func opensslES3(t *testing.T, data []byte, flags ...string) []byte {
+	t.Helper()
+	tool, err := exec.LookPath("openssl")
+	if err != nil {
+		t.Skip("sem o openssl para comparar")
+	}
+	key, err := pbkdf2.Key(sha1.New, testPassword, testIV, 100, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"enc", "-aes-128-cbc", "-K", hex.EncodeToString(key), "-iv", hex.EncodeToString(testIV)}, flags...)
+	cmd := exec.Command(tool, args...)
+	cmd.Stdin = bytes.NewReader(data)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestES3PasswordMatchesOpenSSL(t *testing.T) {
+	src := []byte(readES3(t))
+	for _, layer := range []string{"none", "gzip"} {
+		packed := wrapIn(t, layer, src)
+		sealed := append(bytes.Clone(testIV), opensslES3(t, packed, "-e")...)
+		if got := lockES3(t, testPassword, packed); !bytes.Equal(got, sealed) {
+			t.Errorf("%s: o openssl cifra diferente", layer)
+		}
+		f := unlockES3(t, writeES3(t, sealed))
+		if got := plain(t, f.Doc); got != string(src) {
+			t.Errorf("%s: o conteúdo decifrado não é o original", layer)
+		}
+		out, err := f.Doc.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := opensslES3(t, out[16:], "-d"); !bytes.Equal(got, packed) {
+			t.Errorf("%s: o openssl não lê de volta o que gravamos", layer)
+		}
+	}
+}
+
+// Os dois arquivos vieram do gzip e do openssl, sem passar pelo nosso código.
+func TestES3PasswordOpensForeignFiles(t *testing.T) {
+	for name, container := range map[string]string{"easysave-senha.es3": "senha", "easysave-senha-gzip.es3": "senha + gzip"} {
+		f := unlockES3(t, "testdata/"+name)
+		if f.Doc.Engine() != engineES3 || f.Doc.Container() != container || plain(t, f.Doc) != readES3(t) {
+			t.Errorf("%s: %s em %q", name, f.Doc.Engine(), f.Doc.Container())
+		}
+	}
+}
+
+func TestES3PasswordUntouchedSaveIsIdentical(t *testing.T) {
+	src := []byte(readES3(t))
+	// Todos os restos da divisão por 16, porque o preenchimento muda com o tamanho.
+	for n := range 17 {
+		text := append(bytes.Clone(src), strings.Repeat(" ", n)...)
+		sealed := lockES3(t, testPassword, text)
+		path := writeES3(t, sealed)
+		f := unlockES3(t, path)
+		if err := f.Save(""); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); !bytes.Equal(got, sealed) {
+			t.Errorf("com %d espaços no fim, o save sem edição mudou", n)
+		}
+	}
+	f := unlockES3(t, writeES3(t, lockES3(t, testPassword, wrapIn(t, "gzip", src))))
+	if f.Doc.Container() != "senha + gzip" {
+		t.Errorf("formato: %q", f.Doc.Container())
+	}
+	if err := f.Save(""); err != nil {
+		t.Fatal(err)
+	}
+	if got := plain(t, unlockES3(t, f.Path).Doc); got != string(src) {
+		t.Error("com gzip, o texto descomprimido mudou")
+	}
+}
+
+func TestES3PasswordEditSurvivesAndStaysLocked(t *testing.T) {
+	src := readES3(t)
+	for _, layer := range []string{"none", "gzip"} {
+		f := unlockES3(t, writeES3(t, lockES3(t, testPassword, wrapIn(t, layer, []byte(src)))))
+		mustEdit(t, f, func(d Document) error { return d.SetGold(9999) })
+		f.Undo()
+		if f.Dirty() || plain(t, f.Doc) != src {
+			t.Errorf("%s: desfazer não devolveu o save", layer)
+		}
+		f.Redo()
+		for _, name := range []string{f.Path, filepath.Join(t.TempDir(), "Copia.es3")} {
+			if err := f.Save(name); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := os.ReadFile(name)
+			if bytes.Contains(raw, []byte("playerName")) {
+				t.Errorf("%s: o save foi gravado sem cifra", layer)
+			}
+			if _, err := Open(name); !errors.Is(err, ErrPassword) {
+				t.Errorf("%s: aberto sem senha: %v", layer, err)
+			}
+			want := strings.Replace(src, `"value" : 250`, `"value" : 9999`, 1)
+			if got := plain(t, unlockES3(t, name).Doc); got != want {
+				t.Errorf("%s: a edição mudou mais que o valor:\n%s", layer, got)
+			}
+		}
+	}
+}
+
+func TestES3PasswordErrorsTellWhatIsWrong(t *testing.T) {
+	src := []byte(readES3(t))
+	sealed := lockES3(t, testPassword, src)
+	zipped := lockES3(t, testPassword, wrapIn(t, "gzip", src))
+	flip := func(data []byte, at int) []byte {
+		data = bytes.Clone(data)
+		data[at] ^= 0x55
+		return data
+	}
+	middle := len(zipped) / 2
+	// O dano dentro de um texto comprido deixa o JSON inteiro.
+	long := lockES3(t, testPassword, []byte(`{"note":{"__type":"string","value":"`+strings.Repeat("a", 400)+`"}}`))
+	// O gzip abre inteiro, mas a soma no fim dele diz que o conteúdo mudou.
+	badSum := wrapIn(t, "gzip", src)
+	badSum = lockES3(t, testPassword, flip(badSum, len(badSum)-6))
+	for name, c := range map[string]struct {
+		data     []byte
+		password string
+		want     error // nil: a mensagem fala em arquivo danificado
+	}{
+		"sem senha":                 {sealed, "", ErrPassword},
+		"senha errada":              {sealed, "outra", ErrWrongPassword},
+		"senha errada, gzip":        {zipped, "outra", ErrWrongPassword},
+		"começo danificado":         {flip(sealed, 3), testPassword, ErrWrongPassword},
+		"cortado num bloco":         {sealed[:len(sealed)-32], testPassword, nil},
+		"gzip cortado num bloco":    {zipped[:len(zipped)-32], testPassword, nil},
+		"último bloco danificado":   {flip(sealed, len(sealed)-1), testPassword, nil},
+		"meio danificado":           {flip(sealed, len(sealed)/2), testPassword, nil},
+		"texto danificado":          {flip(long, 200), testPassword, nil},
+		"meio do gzip danificado":   {flip(zipped, middle), testPassword, nil},
+		"soma do gzip não bate":     {badSum, testPassword, nil},
+		"cortado fora de um bloco":  {sealed[:len(sealed)-5], testPassword, errES3Unreadable},
+		"idem, sem senha":           {sealed[:len(sealed)-5], "", errES3Unreadable},
+		"só o vetor inicial":        {sealed[:16], testPassword, errES3Unreadable},
+		"texto que não é Easy Save": {lockES3(t, testPassword, []byte("um texto qualquer")), testPassword, ErrWrongPassword},
+	} {
+		path := writeES3(t, c.data)
+		f, err := OpenWithPassword(path, c.password)
+		switch {
+		case err == nil:
+			t.Errorf("%s: abriu %s", name, plain(t, f.Doc))
+			continue
+		case c.want != nil && !errors.Is(err, c.want):
+			t.Errorf("%s: %v", name, err)
+		case c.want == nil && (errors.Is(err, ErrWrongPassword) || !strings.Contains(err.Error(), "danificado")):
+			t.Errorf("%s: %v", name, err)
+		}
+		if strings.Contains(err.Error(), testPassword) || strings.Contains(err.Error(), "outra") {
+			t.Errorf("%s: o erro mostra a senha: %v", name, err)
+		}
+		if after, _ := os.ReadFile(path); !bytes.Equal(after, c.data) {
+			t.Errorf("%s: abrir mudou o arquivo", name)
+		}
+	}
+}
+
+// Uma senha errada em 256 decifra o começo como "{": isso não pode virar "arquivo danificado".
+func TestES3WrongPasswordIsNotCalledDamage(t *testing.T) {
+	sealed := lockES3(t, testPassword, []byte(readES3(t)))
+	rng := rand.New(rand.NewPCG(44, 1))
+	for range 3000 {
+		guess := make([]byte, 8)
+		for i := range guess {
+			guess[i] = 'a' + byte(rng.IntN(26))
+		}
+		if _, err := DecodeWithPassword("a.es3", sealed, string(guess), nil); !errors.Is(err, ErrWrongPassword) {
+			t.Fatalf("%v", err)
+		}
+	}
+}
+
+// Os bytes cifrados podem, por acaso, parecer outra coisa: a pessoa ainda precisa
+// ver o pedido de senha.
+func TestES3EncryptedAlwaysAsksForThePassword(t *testing.T) {
+	rng := rand.New(rand.NewPCG(44, 2))
+	data := make([]byte, 256)
+	for i := range 2000 {
+		for j := range data {
+			data[j] = byte(rng.Uint32())
+		}
+		if i%10 == 0 {
+			copy(data, rubyHeader)
+		}
+		if _, err := Decode("SaveFile.es3", data, &gamedb.DB{}); err != ErrPassword {
+			t.Fatalf("tentativa %d: %v", i, err)
+		}
+	}
+	// A senha é coisa do Easy Save: os outros formatos mantêm as mensagens deles.
+	copy(data, "\x00\x00\x00\x00")
+	for _, name := range []string{"a.sav", "a.dat", "a.json", "a.lsd", "a.rpgsave", "a.ini"} {
+		if _, err := Decode(name, data, &gamedb.DB{}); err == nil || errors.Is(err, ErrPassword) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Um save sem cifra abre igual, com senha ou sem ela.
+	for _, layer := range []string{"none", "gzip"} {
+		d, err := DecodeWithPassword("a.es3", wrapIn(t, layer, []byte(readES3(t))), testPassword, &gamedb.DB{})
+		if err != nil || d.Container() != layer {
+			t.Errorf("%s: %v", layer, err)
+		}
+	}
+	_, err := Decode("a.zip", zipOf(t, archived{"SaveFile.es3", string(lockES3(t, testPassword, []byte(readES3(t))))}), &gamedb.DB{})
+	if err == nil || errors.Is(err, ErrPassword) || !strings.Contains(err.Error(), "tire-o do pacote") {
+		t.Errorf("num ZIP: %v", err)
+	}
+}
+
+func TestES3ExportRecordsTheCipherWithoutThePassword(t *testing.T) {
+	path := writeES3(t, lockES3(t, testPassword, wrapIn(t, "gzip", []byte(readES3(t)))))
+	exported := unlockES3(t, path).Export()
+	if !bytes.Contains(exported, []byte(`"encrypted": true`)) || !bytes.Contains(exported, []byte("playerName")) {
+		t.Errorf("%s", exported)
+	}
+	if bytes.Contains(exported, []byte(testPassword)) {
+		t.Error("a senha está no JSON exportado")
+	}
+	for _, compression := range []string{"", "none"} {
+		if _, err := Import(exported, compression); err == nil || !strings.Contains(err.Error(), "senha") {
+			t.Errorf("import com %q geraria um save sem cifra: %v", compression, err)
+		}
+	}
+	// O JSON de um save sem cifra também não pode tomar o lugar de um cifrado.
+	if err := CheckImportTarget(path); err == nil || !strings.Contains(err.Error(), "senha") {
+		t.Errorf("destino cifrado: %v", err)
+	}
+	for _, free := range []string{filepath.Join(t.TempDir(), "novo.es3"), copyFixture(t, es3Fixture)} {
+		if err := CheckImportTarget(free); err != nil {
+			t.Errorf("%s: %v", free, err)
+		}
+	}
+	// Um JSON do próprio jogo pode ter essa chave.
+	if _, err := Import([]byte(`{"encrypted":true,"gold":1}`), "none"); err != nil {
+		t.Error(err)
+	}
+}
+
+func FuzzES3Password(f *testing.F) {
+	src, err := os.ReadFile(es3Fixture)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(src, true)
+	f.Add(layerNamed("gzip").wrap(src), true)
+	f.Add([]byte{}, true)
+	f.Add([]byte(`{"a":1}`), true)
+	f.Add(lockES3(f, testPassword, src), false)
+	f.Add(testIV, false)
+	f.Fuzz(func(t *testing.T, data []byte, seal bool) {
+		if seal {
+			data = lockES3(t, testPassword, data)
+		}
+		if !es3Encrypted(data) {
+			return
+		}
+		d, err := openLockedES3(data, testPassword)
+		if err != nil || d.Container() != "senha" {
+			return
+		}
+		if out, _ := d.Bytes(); !bytes.Equal(out, data) {
+			t.Fatal("o save sem edição mudou")
+		}
+	})
+}
