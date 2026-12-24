@@ -36,6 +36,15 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// O lzstring não guarda bytes fora de UTF-8, mas um deles não pode levar junto os
+// caracteres seguintes, como a aspa que fecha o texto.
+func TestInvalidByteKeepsItsNeighbors(t *testing.T) {
+	got, err := DecompressFromBase64(CompressToBase64([]byte("\"\xed\xa0\",7 \xed\xe3o")))
+	if want := "\"\uFFFD\uFFFD\",7 \uFFFD\uFFFDo"; err != nil || string(got) != want {
+		t.Errorf("got %q, want %q (%v)", got, want, err)
+	}
+}
+
 func TestCorruptInput(t *testing.T) {
 	for _, s := range []string{"", "!!!!", "N4Ig", "{\"a\":1}"} {
 		if out, err := DecompressFromBase64([]byte(s)); err == nil && len(out) > 0 {

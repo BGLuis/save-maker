@@ -3,7 +3,6 @@ package ojson
 import (
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestRewriteChangesOnlyWhatIsDifferent(t *testing.T) {
@@ -87,13 +86,13 @@ func TestRewriteWritesRepeatedKeysOnce(t *testing.T) {
 func FuzzRewrite(f *testing.F) {
 	for _, in := range []string{
 		`{"a":1,"b":[1,2,{"c":"\u00e9"}]}`, "{\n  \"a\" : [ ] ,\n\t\"b\":{ }\n}", `[1 , 2,"x"]`, `{"a":1,"a":{"b":2}}`, `[[],{},[{}]]`,
+		"[\"\xed\xe3o\"]", "[\"\xed\xa0\xbd\xed\xb8\x80\"]",
 	} {
 		f.Add([]byte(in), []byte(in))
 	}
 	f.Fuzz(func(t *testing.T, in, other []byte) {
 		v, err := Parse(in)
-		// Marshal não preserva bytes fora de UTF-8.
-		if err != nil || !utf8.Valid(in) || !utf8.Valid(other) {
+		if err != nil {
 			return
 		}
 		for _, data := range [][]byte{in, other} {

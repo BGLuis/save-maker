@@ -229,8 +229,8 @@ func decompress(in []byte, limit int) ([]byte, error) {
 func toUnits(text []byte) []uint16 {
 	units := make([]uint16, 0, len(text))
 	for i := 0; i < len(text); {
-		if text[i] == 0xED && i+2 < len(text) && text[i+1] >= 0xA0 {
-			units = append(units, uint16(text[i]&0x0F)<<12|uint16(text[i+1]&0x3F)<<6|uint16(text[i+2]&0x3F))
+		if u, ok := ojson.Surrogate(text[i:]); ok {
+			units = append(units, u)
 			i += 3
 			continue
 		}
