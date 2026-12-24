@@ -338,7 +338,8 @@ func TestContainersRoundTrip(t *testing.T) {
 	// Os "?" viram "/" no base64 e "_" no base64url, o que diferencia os dois.
 	text := `{"party":{"_gold":7,"n":"ação 剣  ???"}}`
 	for _, name := range []string{"none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8", "none+lzstring", "zlib+lzstring", "none+base64",
-		"zstd", "lz4", "bzip2", "xz", "lzma", "brotli", "none+base64url", "none+base64url-nopad", "zstd+base64url", "none+base64url+brotli"} {
+		"zstd", "lz4", "bzip2", "xz", "lzma", "brotli", "none+base64url", "none+base64url-nopad", "zstd+base64url", "none+base64url+brotli",
+		"lzf", "lzf+base64", "none+base64+lzf"} {
 		raw, err := Import([]byte(text), name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
