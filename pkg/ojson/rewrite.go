@@ -16,7 +16,7 @@ const maxGaps = 1 << 20
 // com o valor que vale, o último. original precisa ter sido aceito por Parse,
 // a menos do que houver em volta da raiz, que é copiado.
 func Rewrite(original []byte, v any) []byte {
-	r := rewriter{parser: parser{data: original, pos: max(0, bytes.IndexAny(original, "{["))}, gaps: maxGaps}
+	r := rewriter{parser: parser{data: original, pos: max(0, bytes.IndexAny(original, "{[")), notFinite: true}, gaps: maxGaps}
 	r.out = append(make([]byte, 0, len(original)), original[:r.pos]...)
 	r.value(v)
 	return append(r.out, original[r.pos:]...)

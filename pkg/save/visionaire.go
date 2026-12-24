@@ -118,10 +118,6 @@ func (d *visDoc) Children(path []string) ([]Node, error) {
 	return nodes, nil
 }
 
-func noPath(path []string) error {
-	return fmt.Errorf("caminho %q não existe", strings.Join(path, "."))
-}
-
 // group devolve os registros de um grupo da árvore.
 func (d *visDoc) group(name string) (*visTable, bool) {
 	switch name {

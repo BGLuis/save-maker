@@ -241,3 +241,73 @@ func same(a, b any) bool {
 	}
 	return a == b
 }
+
+// Um JSON guardado como texto dentro de outro é um valor só: editar um número dele não
+// pode trocar os escapes que o jogo escolheu para o resto.
+func TestRewriteKeepsTheEscapesOfJSONText(t *testing.T) {
+	for _, c := range []struct{ in, text, want string }{
+		{`["{\u0022a\u0022:1,\"n\":\"\/\u00E9\"}"]`, `{"a":25,"n":"/é"}`, `["{\u0022a\u0022:25,\"n\":\"\/\u00E9\"}"]`},
+		{`["\u0041\u0042"]`, "AxB", `["\u0041x\u0042"]`},
+		{`["\u0041\u0042"]`, "ABC", `["\u0041\u0042C"]`},
+		{`["\u0041\u0042"]`, "\nAB", `["\n\u0041\u0042"]`},
+		{`["\u0041\u0042\u0043"]`, "AC", `["\u0041\u0043"]`},
+		{`["\ud83d\ude00"]`, "😀!", `["\ud83d\ude00!"]`},
+		{`["\u0041\u0041"]`, "AAA", `["\u0041\u0041A"]`},
+		{`["\u0041"]`, "", `[""]`},
+		{`[""]`, "é", `["é"]`},
+		// "é" e "è" têm o primeiro byte igual, e os dois emojis, os três primeiros.
+		{`["\u00e9!"]`, "è!", `["è!"]`},
+		{`["\ud83d\ude00\u0021"]`, "😁!", `["😁\u0021"]`},
+		{`["a\ud83d"]`, "a\xed\xa0\xbd\xed\xb8\x80", "[\"a\xed\xa0\xbd\xed\xb8\x80\"]"},
+	} {
+		v, err := Parse([]byte(c.in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.(*Array).Items[0] = c.text
+		if got := string(Rewrite([]byte(c.in), v)); got != c.want {
+			t.Errorf("%s com %q:\n got %q\nwant %q", c.in, c.text, got, c.want)
+		}
+	}
+}
+
+func TestParseNotFinite(t *testing.T) {
+	in := []byte(`{"a": NaN, "b":[-Infinity , Infinity],"c":1}`)
+	if _, err := Parse(in); err != ErrNotFinite {
+		t.Errorf("Parse: %v", err)
+	}
+	v, err := ParseNotFinite(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.(*Object).Set("c", Int(2))
+	if got, want := string(Rewrite(in, v)), strings.Replace(string(in), ":1", ":2", 1); got != want {
+		t.Errorf("%s", got)
+	}
+	// O primeiro valor da chave repetida é pulado, e o NaN não pode parar no meio dele.
+	in = []byte(`{"a":[NaN,"b",{"b":9}],"a":2,"b":3}`)
+	if v, err = ParseNotFinite(in); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(Rewrite(in, v)), `{"a":2,"b":3}`; got != want {
+		t.Errorf("chave repetida: %s", got)
+	}
+	for _, bad := range []string{`NaNa`, `{"a":Infinit}`, `-Inf`, `--Infinity`} {
+		if v, err := ParseNotFinite([]byte(bad)); err == nil {
+			t.Errorf("%s: %v", bad, v)
+		}
+	}
+}
+
+// Uma chave repetida compara textos sem relação, que podem começar pelos mesmos bytes: o
+// corte não pode cair no meio de um caractere, nem deixar um substituto fora do escape.
+func TestRewriteDoesNotCutACharacter(t *testing.T) {
+	in := []byte(`{"a":"한","a":"\ud83d"}`)
+	v, err := Parse(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(Rewrite(in, v)), `{"a":"\ud83d"}`; got != want {
+		t.Errorf("got %q, esperava %q", got, want)
+	}
+}

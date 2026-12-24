@@ -148,7 +148,7 @@ func decodeWith(table []layer, name string, data []byte) (opened, bool) {
 }
 
 func oldLayers() []layer {
-	return slices.DeleteFunc(slices.Clone(layers), func(l layer) bool { return slices.Contains(newLayers, l.name) })
+	return slices.DeleteFunc(slices.Clone(layers), func(l layer) bool { return slices.Contains(newLayers, l.name) || l.name == "lzf" })
 }
 
 // notNew são dados que já abriam, ou que não são save nenhum.
