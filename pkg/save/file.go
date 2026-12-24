@@ -79,7 +79,7 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 	ext := strings.ToLower(filepath.Ext(name))
 	bare := container{outer: "none", pack: in}
 	if signed(data) {
-		return openSigned(data, bare, ext, db)
+		return openSigned(data, bare, ext, budget, db)
 	}
 	jsonEngine := jsonEngines[ext]
 	needsSignature := ext == ".lsd" || rubyEngines[ext] != ""
@@ -93,7 +93,7 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		}
 		box.pack = in
 		if signed(data) && jsonEngine == "" {
-			doc, docErr = openSigned(data, box, ext, db)
+			doc, docErr = openSigned(data, box, ext, budget, db)
 			return true
 		}
 		if needsSignature {
@@ -137,11 +137,14 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 	case err == nil:
 		return doc, docErr
 	case err == errNotJSON && needsSignature:
-		return openSigned(data, bare, ext, db)
+		return openSigned(data, bare, ext, budget, db)
 	case err == errNotJSON && notFinite:
 		return nil, errNotFinite
 	case err == errNotJSON && ext == ".json" && bytes.HasPrefix(data, []byte("enc")):
 		return nil, errPGMMVEncrypted
+	case err == errNotJSON && hasPalworldMark(data):
+		_, err := palworldHeader(data)
+		return nil, err
 	case err == errNotJSON && gvas.Wrapped(data):
 		return nil, gvas.ErrWrapped
 	case err == errNotJSON && ext == ".sav":
@@ -161,10 +164,15 @@ var rubyEngines = map[string]string{".rvdata2": engineAce, ".rvdata": engineVX, 
 var rubyHeader = []byte{4, 8}
 
 func signed(data []byte) bool {
-	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data)
+	return bytes.HasPrefix(data, lsdHeader) || bytes.HasPrefix(data, rubyHeader) || nrbf.HasHeader(data) || gvas.HasHeader(data) || isPalworld(data)
 }
 
-func openSigned(data []byte, box container, ext string, db *gamedb.DB) (Document, error) {
+func openSigned(data []byte, box container, ext string, budget *int, db *gamedb.DB) (Document, error) {
+	// O cabeçalho do Palworld começa com dois tamanhos, que podem coincidir com a
+	// assinatura de outro formato.
+	if isPalworld(data) {
+		return openPalworld(data, box, budget)
+	}
 	if nrbf.HasHeader(data) {
 		return openNRBF(data, box)
 	}

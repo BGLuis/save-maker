@@ -6,6 +6,7 @@ import "github.com/BGLuis/save-maker/pkg/gvas"
 type gvasDoc struct {
 	TreeOnly
 	box  container
+	pal  *palworld // o contêiner do Palworld, se houver
 	file *gvas.File
 }
 
@@ -18,9 +19,21 @@ func openGVAS(data []byte, box container) (Document, error) {
 }
 
 func (d *gvasDoc) Engine() string            { return "Unreal Engine " + d.file.Version() }
-func (d *gvasDoc) Container() string         { return d.box.describe("GVAS") }
-func (d *gvasDoc) Bytes() ([]byte, error)    { return d.box.wrap(d.file.Bytes()), nil }
 func (d *gvasDoc) snapshot() ([]byte, error) { return d.file.Bytes(), nil }
+
+func (d *gvasDoc) Container() string {
+	if d.pal != nil {
+		return d.box.describe(d.pal.mark(d.file) + " + GVAS")
+	}
+	return d.box.describe("GVAS")
+}
+
+func (d *gvasDoc) Bytes() ([]byte, error) {
+	if d.pal != nil {
+		return d.box.wrap(d.pal.wrap(d.file)), nil
+	}
+	return d.box.wrap(d.file.Bytes()), nil
+}
 
 func (d *gvasDoc) restore(data []byte) error {
 	f, err := gvas.Parse(data)

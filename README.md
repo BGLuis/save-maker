@@ -53,7 +53,8 @@ Ele prepara o jogo; para traduzi-lo, use o [Slime RPG](https://github.com/BGLuis
 | **Unity / .NET (BinaryFormatter)** | `.dat`, `.save`, `.sav`, `.bin` ou sem extensão | ⚠️ Experimental. Edição pela árvore de dados. Testado só com saves sintéticos, gerados por um programa .NET 8. |
 | **Godot 4** | `.cfg`, `.save`, `.sav`, `.dat` | ⚠️ Experimental. Testado só com saves sintéticos, gerados e relidos pelo Godot 4.8. Abre `ConfigFile` e arquivos de `store_var`; objetos aparecem só para leitura e arquivos criptografados não abrem. |
 | **GameMaker** | `.ini`, `.json`, `.sav` ou outra | ⚠️ Experimental. Testado só com saves sintéticos, feitos a partir do manual e do código do runtime HTML5, sem rodar o GameMaker. Abre os INI de `ini_open` pela árvore de dados e o JSON de `json_stringify` como JSON genérico. O texto de `ds_map_write` aparece sem ser interpretado, e `ds_map_secure_save` não abre. |
-| **Unreal Engine 4 / 5** | `.sav` | ⚠️ Experimental. Edição pela árvore de dados. Testado só com saves sintéticos da 4.27 e da 5.4, gerados e relidos pelo [uesave](https://github.com/trumank/uesave), e, na leitura, com os dois saves de exemplo do uesave; nenhum foi aberto em um jogo. O que o leitor não conhece aparece só para leitura. Não abre saves com compressão ou cabeçalho próprio do jogo, como os de Palworld. |
+| **Unreal Engine 4 / 5** | `.sav` | ⚠️ Experimental. Edição pela árvore de dados. Testado só com saves sintéticos da 4.27 e da 5.4, gerados e relidos pelo [uesave](https://github.com/trumank/uesave), e, na leitura, com os dois saves de exemplo do uesave; nenhum foi aberto em um jogo. O que o leitor não conhece aparece só para leitura. Não abre saves com compressão ou cabeçalho próprio do jogo, exceto os do Palworld. |
+| **Palworld** | `.sav` | ⚠️ Experimental. Abre os saves em zlib (`PlZ`) e em Oodle (`PlM`), de até 512 MB descomprimidos, e edita pela árvore de dados. Sem edição, o arquivo sai idêntico; editado, é gravado sempre em `PlZ`. **Não foi verificado se o jogo aceita um save editado.** Testado na leitura e na regravação com 51 saves públicos. No `Level.sav`, nome, nível, Pals e inventário ficam em campos `RawData`, que aparecem como bytes, sem decodificação. Um `Level.sav` de 260 MB descomprimidos pode ocupar mais de 4 GB de memória durante a edição. |
 | **Pixel Game Maker MV** | `.json` | ⚠️ Experimental. Edita os switches e as variáveis do projeto, com os nomes do `Resources/data/project.json`, e o resto pela árvore de dados. Testado com um save real gravado no editor; nenhum save editado foi aberto em um jogo. Não abre saves cifrados nem os que guardam `NaN` ou `Infinity`. Ao salvar de novo, o jogo pode apagar o `.bak` criado aqui, porque usa o mesmo nome. |
 | **INI genérico** | `.ini`, `.cfg` ou outra | ⚠️ Experimental. Só com números, `true`/`false` e textos entre aspas, todos dentro de uma seção. |
 
@@ -119,6 +120,8 @@ A versão original, só com o editor de saves, está na branch [`legacy/python`]
 O desempacotador do Enigma Virtual Box (`pkg/enigma`) é um porte em Go do [evbunpack](https://github.com/mos9527/evbunpack), sob a licença [Apache 2.0](pkg/enigma/LICENSE).
 
 O leitor de saves da Unreal Engine (`pkg/gvas`) foi escrito com o [uesave](https://github.com/trumank/uesave), de Truman Kilen (licença MIT), como referência do formato GVAS.
+
+O descompressor dos saves `PlM` do Palworld (`pkg/oodle`) é um porte em Go do [kraken-decode](https://github.com/MaddisonM79/kraken-decode), de MaddisonM79, sob a licença [MIT](pkg/oodle/LICENSE). As amostras em `pkg/oodle/testdata` também vêm de lá.
 
 # 🤝 Contribuidores
  <a href="https://github.com/bgluis/save-maker/graphs/contributors">

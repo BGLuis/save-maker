@@ -50,16 +50,9 @@ func HasHeader(data []byte) bool {
 }
 
 // Wrapped reconhece um GVAS embrulhado pelo jogo: a assinatura logo depois de um
-// cabeçalho, ou a compressão do Palworld.
+// cabeçalho.
 func Wrapped(data []byte) bool {
-	if bytes.Contains(data[:min(len(data), 64)], []byte(magic)) {
-		return true
-	}
-	if len(data) < 12 {
-		return false
-	}
-	mark := string(data[8:11])
-	return mark == "PlZ" || mark == "PlM"
+	return bytes.Contains(data[:min(len(data), 64)], []byte(magic))
 }
 
 // node é um valor do arquivo. Só guarda onde ele está: o conteúdo é lido dos
@@ -81,6 +74,7 @@ type node struct {
 type File struct {
 	data         []byte
 	major, minor uint16
+	class        string
 	root         node
 	index        map[*node]map[string]int
 }
@@ -90,6 +84,9 @@ func (f *File) Bytes() []byte { return f.data }
 
 // Version é a versão da engine que gravou o save.
 func (f *File) Version() string { return fmt.Sprintf("%d.%d", f.major, f.minor) }
+
+// Class é a classe do save, como /Script/Jogo.MeuSave.
+func (f *File) Class() string { return f.class }
 
 // Parse lê o arquivo inteiro. data não é copiado e não pode mudar depois.
 func Parse(data []byte) (*File, error) {
@@ -293,7 +290,7 @@ func (p *parser) header(f *File) error {
 		}
 		p.pos += int(n) * 20 // GUID e versão de cada módulo
 	}
-	if _, err := p.text(); err != nil { // classe do save
+	if f.class, err = p.name(); err != nil {
 		return err
 	}
 	if p.newTags {
