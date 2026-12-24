@@ -1,0 +1,377 @@
+package save
+
+import (
+	"bytes"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/ojson"
+)
+
+// O save é inventado, gerado por testdata/tld/gerar.py.
+const tldSample = "testdata/tld/sandbox1"
+
+var tldUnits = []string{"m_Dict", "global", "m_Inventory_Serialized", "m_SerializedItems", "1", "m_SerializedGear", "m_StackableItemSerialized", "m_UnitsProxy"}
+
+func readTLD(t testing.TB) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(tldSample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func treeNode(t *testing.T, tree Tree, path ...string) Node {
+	t.Helper()
+	return nodeAt(t, &File{Doc: tree.(Document)}, path...)
+}
+
+// sectionsOf devolve o texto de m_Dict em raw e o JSON de cada seção dele.
+func sectionsOf(t *testing.T, raw []byte) (packed, plain map[string]string, outer string) {
+	t.Helper()
+	text := unlzf(raw, maxLayer)
+	v, err := ojson.Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dict := v.(*ojson.Object).Object("m_Dict")
+	packed, plain, outer = map[string]string{}, map[string]string{}, string(text)
+	for _, key := range dict.Keys() {
+		s, _ := field(dict, key).(string)
+		data, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packed[key], plain[key] = s, string(unlzf(data, maxLayer))
+		outer = strings.Replace(outer, s, "<"+key+">", 1)
+	}
+	return packed, plain, outer
+}
+
+func TestTLDOpensTheSectionsInTheTree(t *testing.T) {
+	d := mustOpen(t, tldSample).Doc
+	if d.Engine() != engineTLD || d.Container() != "lzf" || len(d.Missing()) != 6 {
+		t.Fatalf("motor %q em %q, sem %v", d.Engine(), d.Container(), d.Missing())
+	}
+	tree := d.(Tree)
+	for path, want := range map[string]Node{
+		"m_DisplayName":                               {Kind: "string", Value: "Sobrevivência"},
+		"m_Dict/boot":                                 {Kind: "object", Children: 2},
+		"m_Dict/boot/m_SceneName":                     {Kind: "string", Value: "LakeRegion"},
+		"m_Dict/info/m_Title":                         {Kind: "string", Value: "{sem fim"},
+		"m_Dict/LakeRegion/m_Snow":                    {Kind: "array", Children: 2000},
+		"m_Dict/global/m_Version":                     {Kind: "number", Value: "77"},
+		strings.Join(tldUnits, "/"):                   {Kind: "number", Value: "12"},
+		"m_Dict/global/m_LogSerialized":               {Kind: "object", Children: 2},
+		"m_Dict/global/m_Condition_Serialized/m_Last": {Kind: "number", Value: "NaN"},
+		"m_Dict/global/m_StoryManagerSerialized":      {Kind: "null", Value: "null", ReadOnly: true},
+	} {
+		keys := strings.Split(path, "/")
+		want.Key = keys[len(keys)-1]
+		for range 2 { // a segunda vez vem dos textos já abertos
+			if got := treeNode(t, tree, keys...); got != want {
+				t.Errorf("%s: %+v, esperava %+v", path, got, want)
+			}
+		}
+	}
+}
+
+func TestTLDUntouchedSaveIsIdentical(t *testing.T) {
+	raw := readTLD(t)
+	f := mustOpen(t, tldSample)
+	if out, _ := f.Doc.Bytes(); !bytes.Equal(out, raw) {
+		t.Error("o save sem edição mudou")
+	}
+	mustEdit(t, f, func(d Document) error { return d.(Tree).SetNode(tldUnits, "50") })
+	if ok, err := f.Undo(); !ok || err != nil || f.Dirty() {
+		t.Fatal("não desfez", err)
+	}
+	if out, _ := f.Doc.Bytes(); !bytes.Equal(out, raw) {
+		t.Error("o save com a edição desfeita não é o original")
+	}
+	if ok, _ := f.Redo(); !ok || treeNode(t, f.Doc.(Tree), tldUnits...).Value != "50" {
+		t.Error("não refez")
+	}
+}
+
+// As outras seções são cenas e o inventário inteiro: reescrever qualquer uma por causa
+// de um número arriscaria o que o usuário não tocou.
+func TestTLDEditsOnlyTheChosenValue(t *testing.T) {
+	packed, plain, outer := sectionsOf(t, readTLD(t))
+	for _, c := range []struct {
+		path             string
+		value, old, next string
+	}{
+		{strings.Join(tldUnits, "/"), "50", `m_UnitsProxy\\\\\\\":12}`, `m_UnitsProxy\\\\\\\":50}`},
+		{"m_Dict/global/m_Condition_Serialized/m_CurrentHPProxy", "100", `Proxy\":63.5`, `Proxy\":100.0`},
+		{"m_Dict/global/m_Condition_Serialized/m_Last", "1.5", `NaN`, `1.5`},
+		{"m_Dict/global/m_LogSerialized/m_Day", "4", `m_Day\":3`, `m_Day\":4`},
+		{"m_Dict/global/m_LogSerialized/m_Note", `diz "oi" / ação`, `\"caf\\u00e9 / a\\u00e7\\u00e3o\"`, `\"diz \\\"oi\\\" / a\\u00e7\\u00e3o\"`},
+	} {
+		f := mustOpen(t, tldSample)
+		path := strings.Split(c.path, "/")
+		mustEdit(t, f, func(d Document) error { return d.(Tree).SetNode(path, c.value) })
+		out, err := f.Doc.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		newPacked, newPlain, newOuter := sectionsOf(t, out)
+		if newOuter != outer {
+			t.Errorf("%s: mudou fora das seções", c.path)
+		}
+		for key := range packed {
+			if key != "global" && newPacked[key] != packed[key] {
+				t.Errorf("%s: a seção %s mudou", c.path, key)
+			}
+		}
+		if n := strings.Count(plain["global"], c.old); n != 1 {
+			t.Fatalf("%s: %q aparece %d vezes", c.path, c.old, n)
+		}
+		if want := strings.Replace(plain["global"], c.old, c.next, 1); newPlain["global"] != want {
+			t.Errorf("%s:\n got %s\nwant %s", c.path, newPlain["global"], want)
+		}
+	}
+}
+
+func TestTLDSavesAndReopens(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sandbox1")
+	if err := os.WriteFile(path, readTLD(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := mustOpen(t, path)
+	mustEdit(t, f, func(d Document) error { return d.(Tree).SetNode(tldUnits, "50") })
+	mustEdit(t, f, func(d Document) error { return d.(Tree).SetNode([]string{"m_DisplayName"}, "Outra") })
+	f = saveAndReopen(t, f)
+	tree := f.Doc.(Tree)
+	if f.Doc.Engine() != engineTLD || treeNode(t, tree, tldUnits...).Value != "50" || treeNode(t, tree, "m_DisplayName").Value != "Outra" {
+		t.Errorf("reaberto como %q", f.Doc.Engine())
+	}
+}
+
+// Um valor que o tipo do campo não aceita faria o jogo recusar o save inteiro.
+func TestTLDRefusesWhatTheGameCannotRead(t *testing.T) {
+	version, hp := []string{"m_Dict", "global", "m_Version"}, []string{"m_Dict", "global", "m_Condition_Serialized", "m_CurrentHPProxy"}
+	gameID, story := []string{"m_GameId"}, []string{"m_Dict", "global", "m_StoryManagerSerialized"}
+	raw := readTLD(t)
+	for _, c := range []struct {
+		path  []string
+		value string
+		ok    bool
+	}{
+		{version, "78", true}, {version, " 78 ", true}, {version, "78.5", false}, {version, "1e2", false}, {version, "3000000000", false},
+		{version, "007", false}, {version, "", false}, {version, "abc", false},
+		{gameID, "4294967295", true}, {gameID, "4294967296", false}, {gameID, "-1", false},
+		{hp, "100", true}, {hp, "1e2", true}, {hp, "1e39", false}, {hp, "1e999", false}, {hp, "NaN", false}, {hp, "", false},
+		{append(hp[:3:3], "m_Last"), "NaN", true}, {append(hp[:3:3], "m_Last"), "Infinity", false},
+		{append(hp[:3:3], "m_NeverDieProxy"), "true", true}, {append(hp[:3:3], "m_NeverDieProxy"), "2", false},
+		{story, "x", false}, {hp[:3], "{}", false}, {hp[:2], "x", false}, {hp[:1], "x", false}, {nil, "x", false},
+		{append(hp[:3:3], "nada"), "1", false}, {append(hp[:4:4], "nada"), "1", false}, {append(hp[:3:3], "m_CurrentHPProxy", "0"), "1", false},
+	} {
+		d := mustOpen(t, tldSample).Doc
+		check := d.(Tree).CheckNode(c.path, c.value)
+		if out, _ := d.Bytes(); !bytes.Equal(out, raw) {
+			t.Fatalf("%v: conferir %q mudou o save", c.path, c.value)
+		}
+		set := d.(Tree).SetNode(c.path, c.value)
+		if (check == nil) != c.ok || (set == nil) != c.ok || !c.ok && check.Error() != set.Error() {
+			t.Errorf("%v com %q: %v, %v", c.path, c.value, check, set)
+		}
+		if out, _ := d.Bytes(); !c.ok && !bytes.Equal(out, raw) {
+			t.Errorf("%v: %q foi recusado, mas mudou o save", c.path, c.value)
+		}
+	}
+}
+
+// Quem edita um item não pode mudar outro que tenha o mesmo texto.
+func TestTLDEqualTextsAreIndependent(t *testing.T) {
+	item := `{\"n\":1}`
+	inner := `{"a":"` + item + `","b":"` + item + `"}`
+	d := openPacked(t, `{"m_Dict":{"global":"`+packTLD(inner)+`","x":"`+packTLD(inner)+`"}}`)
+	tree := d.(Tree)
+	treeNode(t, tree, "m_Dict", "global", "b", "n")
+	if err := tree.SetNode([]string{"m_Dict", "global", "a", "n"}, "2"); err != nil {
+		t.Fatal(err)
+	}
+	// O b vem primeiro: o texto dele é o último que a árvore abriu antes da edição.
+	for _, c := range [][2]string{{"global/b/n", "1"}, {"global/a/n", "2"}, {"x/a/n", "1"}} {
+		if got := treeNode(t, tree, strings.Split("m_Dict/"+c[0], "/")...).Value; got != c[1] {
+			t.Errorf("%s: %s, esperava %s", c[0], got, c[1])
+		}
+	}
+}
+
+func packTLD(inner string) string {
+	return base64.StdEncoding.EncodeToString(toLZF([]byte(inner)))
+}
+
+func openPacked(t testing.TB, outer string) Document {
+	t.Helper()
+	d, err := Decode("sandbox1", toLZF([]byte(outer)), &gamedb.DB{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestTLDIsRecognizedByItsStructure(t *testing.T) {
+	global := packTLD(`{"m_Version":1}`)
+	for name, c := range map[string]struct {
+		outer, layer string
+		want         bool
+	}{
+		"save":                  {`{"m_Dict":{"global":"` + global + `"}}`, "lzf", true},
+		"em base64":             {`{"m_Dict":{"global":"` + global + `"}}`, "none+base64+lzf", true},
+		"já abria sem o LZF":    {`{"m_Dict":{"global":"` + global + `"}}`, "none", false},
+		"já abria em gzip":      {`{"m_Dict":{"global":"` + global + `"}}`, "gzip", false},
+		"sem global":            {`{"m_Dict":{"boot":"` + global + `"}}`, "lzf", false},
+		"global sem LZF":        {`{"m_Dict":{"global":"{}"}}`, "lzf", false},
+		"global não é objeto":   {`{"m_Dict":{"global":"` + packTLD(`[1]`) + `"}}`, "lzf", false},
+		"global é número":       {`{"m_Dict":{"global":1}}`, "lzf", false},
+		"m_Dict é vetor":        {`{"m_Dict":["` + global + `"]}`, "lzf", false},
+		"outro JSON com ouro":   {`{"gold":7,"gems":9}`, "lzf", false},
+		"RPG Maker, com ouro":   {`{"party":{"_gold":7}}`, "lzf", false},
+		"perfil, sem as seções": {`{"m_AllTimeStats":"{}"}`, "lzf", false},
+	} {
+		d, err := Decode("sandbox1", wrapIn(t, c.layer, []byte(c.outer)), &gamedb.DB{})
+		if err != nil || (d.Engine() == engineTLD) != c.want || d.Container() != c.layer {
+			t.Errorf("%s: %v (%v)", name, d, err)
+		}
+	}
+}
+
+// Uma seção que não abre continua como texto, e as outras não dependem dela.
+func TestTLDKeepsUnknownSectionsAsText(t *testing.T) {
+	good := packTLD(`{"m_Version":1}`)
+	tree := openPacked(t, `{"m_Dict":{"global":"`+good+`","a":"não é base64","b":"QUJD","c":"`+packTLD("texto")+`","d":null}}`).(Tree)
+	for key, want := range map[string]Node{"a": {Kind: "string", Value: "não é base64"}, "b": {Kind: "string", Value: "QUJD"},
+		"c": {Kind: "string", Value: packTLD("texto")}, "d": {Kind: "null", Value: "null", ReadOnly: true}} {
+		want.Key = key
+		if got := treeNode(t, tree, "m_Dict", key); got != want {
+			t.Errorf("%s: %+v", key, got)
+		}
+	}
+}
+
+// Poucos bytes não podem ocupar a memória nem travar a árvore: as seções somadas e os
+// textos um dentro do outro têm limite.
+func TestTLDBoundsHostileSections(t *testing.T) {
+	bomb := packTLD(`{"a":"` + strings.Repeat("a", maxTLDSection-100) + `"}`)
+	var dict strings.Builder
+	for i := range 100 {
+		dict.WriteString(`,"` + string(ojson.Int(i)) + `":"` + bomb + `"`)
+	}
+	d := openPacked(t, `{"m_Dict":{"global":"`+packTLD(`{"a":1}`)+`"`+dict.String()+`}}`)
+	start := time.Now()
+	nodes, err := d.(Tree).Children([]string{"m_Dict"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := 0
+	for _, n := range nodes {
+		if n.Kind == "object" {
+			opened++
+		}
+	}
+	if opened != 1+maxTLDSections/maxTLDSection {
+		t.Errorf("abriu %d seções", opened)
+	}
+	t.Logf("%d seções em %v", opened, time.Since(start))
+
+	nested := `{"n":1}`
+	for range maxTLDTexts + 2 {
+		nested = `{"a":` + string(ojson.Marshal(nested)) + `}`
+	}
+	tree := openPacked(t, `{"m_Dict":{"global":"`+packTLD(nested)+`"}}`).(Tree)
+	path := []string{"m_Dict", "global"}
+	for treeNode(t, tree, path...).Kind == "object" {
+		path = append(path, "a")
+	}
+	if len(path) != 2+maxTLDTexts {
+		t.Errorf("abriu %d textos", len(path)-2)
+	}
+	if err := tree.SetNode(path, "x"); err != nil {
+		t.Error(err)
+	}
+}
+
+// O LZF não tem conferência: um arquivo cortado entre dois blocos só é recusado porque
+// o JSON dentro dele não termina.
+func TestTLDRefusesACutSave(t *testing.T) {
+	raw := readTLD(t)
+	for n := range len(raw) {
+		if _, err := Decode("sandbox1", raw[:n], &gamedb.DB{}); err == nil {
+			t.Fatalf("abriu %d de %d bytes", n, len(raw))
+		}
+	}
+}
+
+func TestTLDExportsTheOpenedSections(t *testing.T) {
+	f := mustOpen(t, tldSample)
+	v, err := ojson.Parse(f.Export())
+	if err != nil {
+		t.Fatal(err)
+	}
+	global := v.(*ojson.Object).Object("data").Object("m_Dict").Object("global")
+	if n := intField(global.Object("m_LogSerialized"), "m_Day"); n != 3 {
+		t.Errorf("m_Day exportado como %d", n)
+	}
+	if n, _ := field(global.Object("m_Condition_Serialized"), "m_Last").(string); n != "NaN" {
+		t.Errorf("m_Last exportado como %q", n)
+	}
+	if _, err := Import(f.Export(), ""); err == nil {
+		t.Error("o JSON só para consulta foi importado")
+	}
+}
+
+// Nenhum save, por mais danificado que esteja, pode derrubar o programa.
+func FuzzTLD(f *testing.F) {
+	raw := readTLD(f)
+	f.Add(raw, "50")
+	f.Add(raw[:len(raw)/2], "50")
+	f.Add([]byte(`{"a":"{\"b\":NaN,\"c\":\"{\\\"d\\\":-1e3}\"}","c":[1,"é",true,null]}`), "1.5")
+	f.Fuzz(func(t *testing.T, data []byte, value string) {
+		// Os dados são o arquivo ou, para passar da compressão, o JSON de global.
+		if len(data) > 0 && data[0] == '{' {
+			data = toLZF([]byte(`{"m_Dict":{"global":"` + packTLD(string(data)) + `"}}`))
+		}
+		d, err := Decode("sandbox1", data, &gamedb.DB{})
+		if err != nil || d.Engine() != engineTLD {
+			return
+		}
+		if out, _ := d.Bytes(); !bytes.Equal(out, data) {
+			t.Fatal("o save sem edição mudou")
+		}
+		tree, left := d.(Tree), 50
+		var walk func(path []string)
+		walk = func(path []string) {
+			nodes, err := tree.Children(path)
+			if err != nil {
+				t.Fatalf("%q: %v", path, err)
+			}
+			for _, n := range nodes {
+				at := append(path[:len(path):len(path)], n.Key)
+				if left--; left < 0 {
+					return
+				}
+				check, set := tree.CheckNode(at, value), tree.SetNode(at, value)
+				if (check == nil) != (set == nil) || n.ReadOnly && set == nil {
+					t.Fatalf("%q com %q: %v, %v", at, value, check, set)
+				}
+				if n.Kind == "object" || n.Kind == "array" {
+					walk(at)
+				}
+			}
+		}
+		walk(nil)
+		out, _ := d.Bytes()
+		if _, err := Decode("sandbox1", out, &gamedb.DB{}); err != nil {
+			t.Fatalf("o save editado não abre: %v", err)
+		}
+	})
+}
