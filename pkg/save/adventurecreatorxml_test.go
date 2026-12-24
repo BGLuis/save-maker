@@ -164,12 +164,14 @@ func TestACXMLWritesTextTheGameReadsBack(t *testing.T) {
 func TestACXMLRefusesWhatTheGameWouldNotRead(t *testing.T) {
 	text := string(readSample(t, acXMLSample))
 	text = strings.Replace(text, "<activeLists />", `<activeLists xsi:nil="true" />`, 1)
+	text = strings.Replace(text, "<activeLists />", `<activeLists xsi:nil='1'></activeLists>`, 1)
 	text = strings.Replace(text, "<playerLocX>-1.5</playerLocX>", "<playerLocX />", 1)
 	text = strings.Replace(text, "<menuLockData>", "<menuLockData><!-- nota -->", 1)
 	f := decodeAC(t, "a.save", text)
 	for _, c := range [][2]string{
 		{"principal/mainData/previousSceneName", "a\x00b"},
 		{"principal/mainData/previousSceneName", "a\x1fb"},
+		{"principal/mainData/previousSceneName", "a\uFFFEb"},
 		{"principal/mainData/previousSceneName", "a\uFFFFb"},
 		{"principal/mainData/previousSceneName", "a\xffb"},
 		{"principal/mainData/previousSceneName", " \r"},
@@ -189,6 +191,7 @@ func TestACXMLRefusesWhatTheGameWouldNotRead(t *testing.T) {
 		{"principal/playerData/PlayerData/playerID", "1"},
 		{"principal/playerData/0/playerLocX", "abc"}, // vazio, mas decimal
 		{"cenas/0/activeLists", "x"},                 // xsi:nil="true"
+		{"cenas/1/activeLists", "x"},                 // xsi:nil="1"
 		{"cenas/0/allScriptData/0/data", "x"},
 		{"cenas/0/allScriptData/0/data/_optionLabels", "a\x01"},
 		{"cenas/0/allScriptData/0/data/lastOption", "1.5"},
@@ -213,6 +216,8 @@ func TestACXMLUnusualContent(t *testing.T) {
 		`<ScriptData><data>&lt;a&gt;&lt;b&gt;</data></ScriptData>`+
 		`<ScriptData><data>&lt;!DOCTYPE a&gt;&lt;a&gt;&lt;b/&gt;&lt;/a&gt;</data></ScriptData>`+
 		`<ScriptData><data>&lt;a&gt;&lt;data&gt;&amp;lt;c&amp;gt;&amp;lt;d/&amp;gt;&amp;lt;/c&amp;gt;&lt;/data&gt;&lt;/a&gt;</data></ScriptData>`+
+		`<ScriptData><data>&lt;a&gt;&lt;b/&gt;&lt;/a&gt;sobra</data></ScriptData>`+
+		`<ScriptData><data>&lt;a&gt;<!-- c -->&lt;b/&gt;&lt;/a&gt;</data></ScriptData>`+
 		`</allScriptData></SingleLevelData></ArrayOfSingleLevelData>`)
 	for _, c := range []struct{ path, kind, value string }{
 		{"principal/mainData/x", "number", "1"},
@@ -229,6 +234,8 @@ func TestACXMLUnusualContent(t *testing.T) {
 		{"cenas/0/allScriptData/2/data", "string", "<a><b>"},
 		{"cenas/0/allScriptData/3/data", "string", "<!DOCTYPE a><a><b/></a>"},
 		{"cenas/0/allScriptData/4/data/data", "string", "<c><d/></c>"},
+		{"cenas/0/allScriptData/5/data", "string", "<a><b/></a>sobra"},
+		{"cenas/0/allScriptData/6/data", "string", "<a><b/></a>"},
 	} {
 		if n := nodeAt(t, f, xmlPath(c.path)...); n.Kind != c.kind || n.Value != c.value {
 			t.Errorf("%s: %+v", c.path, n)

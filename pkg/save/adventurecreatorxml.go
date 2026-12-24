@@ -189,7 +189,7 @@ func parseACXML(data []byte, nested bool, left *int) (*xmlDoc, error) {
 				top.setKeys()
 			} else if solid {
 				top.text = string(text)
-				if !nested && top.name == "data" && !top.split {
+				if !nested && top.name == "data" {
 					top.nested = openNestedXML(top.text, data[top.start:top.end], left)
 				}
 			}
