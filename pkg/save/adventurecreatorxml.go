@@ -69,7 +69,11 @@ const (
 	maxXMLDepth    = 100
 )
 
-var errXMLSize = fmt.Errorf("uma parte do save em XML passa de %d MB", maxXMLSize>>20)
+var (
+	errXMLSize   = fmt.Errorf("uma parte do save em XML passa de %d MB", maxXMLSize>>20)
+	errXMLDTD    = errors.New("o XML declara um DTD, que o jogo não grava")
+	errACXMLRoot = errors.New("o XML não tem os dados do Adventure Creator")
+)
 
 // xmlDoc é uma parte gravada pelo XmlSerializer do .NET. O texto original é a única
 // cópia dos dados, e uma edição troca só o conteúdo do elemento dela. Os atributos,
@@ -115,6 +119,12 @@ func xmlSize(data []byte) int {
 // parseACXML lê até o fim da raiz e desconta de left os elementos que encontrar.
 func parseACXML(data []byte, nested bool, left *int) (*xmlDoc, error) {
 	d := xml.NewDecoder(bytes.NewReader(data[:min(len(data), maxXMLSize)]))
+	// O que vem antes da raiz só é um erro de um save se a raiz for a do jogo.
+	var early error
+	d.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) {
+		early = errors.New("o XML declara uma codificação que não é UTF-8")
+		return input, nil
+	}
 	var open []*xmlElem
 	var text []byte
 	solid := false
@@ -124,6 +134,9 @@ func parseACXML(data []byte, nested bool, left *int) (*xmlDoc, error) {
 		token, err := d.RawToken()
 		to := int(d.InputOffset())
 		if err != nil {
+			if len(open) == 0 {
+				return nil, errACXMLRoot
+			}
 			if to == maxXMLSize && len(data) > maxXMLSize {
 				return nil, errXMLSize
 			}
@@ -138,11 +151,16 @@ func parseACXML(data []byte, nested bool, left *int) (*xmlDoc, error) {
 		}
 		switch t := token.(type) {
 		case xml.Directive:
-			return nil, errors.New("o XML declara um DTD, que o jogo não grava")
+			if early = errXMLDTD; top != nil {
+				return nil, early
+			}
 		case xml.StartElement:
 			e := &xmlElem{name: xmlName(t.Name), start: to, empty: data[to-2] == '/'}
 			if top == nil && !nested && !acXMLRoots[e.name] {
-				return nil, errors.New("o XML não tem os dados do Adventure Creator")
+				return nil, errACXMLRoot
+			}
+			if early != nil {
+				return nil, early
 			}
 			if len(open) == maxXMLDepth {
 				return nil, errors.New("o XML tem aninhamento excessivo")
@@ -181,7 +199,7 @@ func parseACXML(data []byte, nested bool, left *int) (*xmlDoc, error) {
 		case xml.CharData:
 			if top == nil {
 				if len(bytes.Trim(t, acSpace)) > 0 {
-					return nil, invalidXML(to)
+					early = invalidXML(to)
 				}
 				continue
 			}

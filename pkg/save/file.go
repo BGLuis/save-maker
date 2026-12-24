@@ -80,6 +80,7 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 
 	var doc Document
 	var docErr error
+	var damaged error
 	notFinite := false
 	err := unwrap(data, *budget, func(data []byte, box container) bool {
 		if !box.bare() {
@@ -111,8 +112,12 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		if jsonEngine != "" {
 			return false
 		}
-		if doc, docErr = openAC(data, box); !errors.Is(docErr, errNotAC) {
+		if doc, docErr = openAC(data, box); docErr == nil {
 			return true
+		}
+		// O começo é o do Adventure Creator, mas um dos formatos abaixo ainda pode abri-lo.
+		if damaged == nil && docErr != errNotAC {
+			damaged = docErr
 		}
 		if doc, docErr = openGodot(data, box); !errors.Is(docErr, godot.ErrNotGodot) {
 			return true
@@ -135,6 +140,8 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 		return doc, docErr
 	case err == errNotJSON && needsSignature:
 		return openSigned(data, bare, ext, db)
+	case err == errNotJSON && damaged != nil:
+		return nil, damaged
 	case err == errNotJSON && notFinite:
 		return nil, errNotFinite
 	case err == errNotJSON && ext == ".json" && bytes.HasPrefix(data, []byte("enc")):

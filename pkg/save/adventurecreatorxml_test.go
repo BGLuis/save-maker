@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/BGLuis/save-maker/pkg/gamedb"
+	"github.com/BGLuis/save-maker/pkg/wolf"
 )
 
 // Gerado por testdata/adventurecreatorxml/Program.cs com o XmlSerializer do .NET 8, na
@@ -237,9 +238,8 @@ func TestACXMLDamagedOrHostile(t *testing.T) {
 		"entidade":             {strings.Replace(sample, "Porto", "&b;", 1), "XML inválido"},
 		"marca trocada":        {strings.Replace(sample, "</mainData>", "</MainData>", 1), "XML inválido"},
 		"caractere proibido":   {strings.Replace(sample, "Porto", "&#1;", 1), "XML inválido"},
-		"outra codificação":    {strings.Replace(sample, "utf-8", "iso-8859-1", 1), "XML inválido"},
+		"outra codificação":    {strings.Replace(sample, "utf-8", "iso-8859-1", 1), "UTF-8"},
 		"texto fora da raiz":   {strings.Replace(sample, "<SaveData", "abc<SaveData", 1), "XML inválido"},
-		"outra raiz":           {"XML<a/>", "Adventure Creator"},
 		"cortado":              {main[:len(main)-3], "termina antes do fim"},
 		"sem os dados da cena": {main + "||", "cena 0"},
 		"cena cortada":         {sample[:len(sample)-3], "cena 0"},
@@ -267,9 +267,19 @@ func TestACXMLLeavesOtherFilesAlone(t *testing.T) {
 	for _, text := range []string{
 		`<?xml version="1.0"?><save><gold>1</gold></save>`, `<save/>||<save/>`, "<SaveData><mainData/></SaveData>",
 		"<ArrayOfSingleLevelData/>||<ArrayOfSingleLevelData/>", "XML", "XML abc", "<!DOCTYPE html><html></html>",
+		"XML<x/>", "XML<x/>||{}", "XML<x", "XML<!DOCTYPE x><x/>", "XML<?xml encoding='utf-16'?><x/>", "XML<a>\n[a]\nb=1\n",
 	} {
-		if _, err := Decode("a.dat", []byte(text), &gamedb.DB{}); err != errNotJSON {
-			t.Errorf("%s: %v", text, err)
+		for ext, want := range map[string]error{".dat": errNotJSON, ".ini": errNotINI, ".sav": wolf.ErrNotSave, ".es3": errES3Encrypted} {
+			if _, err := Decode("a"+ext, []byte(text), &gamedb.DB{}); err != want {
+				t.Errorf("%q em %s: %v", text, ext, err)
+			}
+		}
+	}
+	// Parecem um save danificado do Adventure Creator, mas são chaves de um ConfigFile.
+	for _, text := range []string{"XML<SaveData>=1\n[a]\nb=1", "XML<SaveData/>||{}=1\n[a]\nb=1"} {
+		d, err := Decode("a.cfg", []byte(text), &gamedb.DB{})
+		if err != nil || d.Engine() != "Godot" {
+			t.Errorf("%q: %v", text, err)
 		}
 	}
 }
