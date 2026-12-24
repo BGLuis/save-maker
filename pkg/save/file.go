@@ -313,6 +313,8 @@ func jsonOf(d Document) *jsonDoc {
 		return t.jsonDoc
 	case *pgmmvDoc:
 		return t.jsonDoc
+	case *pixelCrushersDoc:
+		return t.jsonDoc
 	}
 	return nil
 }

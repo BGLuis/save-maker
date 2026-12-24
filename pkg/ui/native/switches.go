@@ -407,7 +407,7 @@ func tryVariable(doc save.Document, engine string, id int, text string) (string,
 // isJSON informa se o motor grava as variáveis em JSON, onde o número é o do
 // JavaScript.
 func isJSON(engine string) bool {
-	return strings.HasSuffix(engine, "MV") || strings.HasSuffix(engine, "MZ") || engine == "JSON genérico"
+	return strings.HasSuffix(engine, "MV") || strings.HasSuffix(engine, "MZ") || engine == "JSON genérico" || engine == "Unity (Pixel Crushers)"
 }
 
 // enginePGMMV guarda todas as variáveis como decimais: nele, o ponto nunca é de milhar.

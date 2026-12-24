@@ -74,6 +74,10 @@ func bindJSON(text []byte, v any, box container, engine string, db *gamedb.DB) (
 	if engine != "" {
 		return nil, errors.New("o arquivo abriu, mas não tem os dados de grupo de um save do RPG Maker (global e config não são saves de jogo)")
 	}
+	if isPixelCrushers(d.root) {
+		d.engine = enginePixelCrushers
+		return openPixelCrushers(d), nil
+	}
 	d.engine = "JSON genérico"
 	return &genericDoc{d}, nil
 }

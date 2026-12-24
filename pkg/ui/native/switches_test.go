@@ -352,6 +352,20 @@ func TestDecimalVariableKeepsItsPoint(t *testing.T) {
 	}
 }
 
+// Um save da Pixel Crushers é JSON: se tiver ouro ou variáveis, valem os limites do JSON.
+func TestPixelCrushersNumbersFollowTheJSONRules(t *testing.T) {
+	h := openSwitches(t, write(t, filepath.Join(t.TempDir(), "save_1.dat"),
+		`{"m_version":1,"m_sceneName":"","m_list":[],"gold":5,"variables":[0,3]}`))
+	if h.a.doc.engine != "Unity (Pixel Crushers)" || formatLimit(h.a.doc.engine) != formatLimit("JSON genérico") {
+		t.Errorf("%s: ouro até %d", h.a.doc.engine, formatLimit(h.a.doc.engine))
+	}
+	for _, text := range []string{"1e999", "9007199254740993"} {
+		if _, err := tryVariable(h.a.doc.f.Doc, h.a.doc.engine, 1, text); err == nil {
+			t.Errorf("a variável aceitou %s", text)
+		}
+	}
+}
+
 func TestShowSwitchAndVariable(t *testing.T) {
 	h := openSwitches(t, swSave(t))
 	h.typeInto("Filtro", "Porta")
