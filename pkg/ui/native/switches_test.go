@@ -344,7 +344,7 @@ func TestRecalculatedVariableDoesNotPointToTheTree(t *testing.T) {
 func TestDecimalVariableKeepsItsPoint(t *testing.T) {
 	h := openSwitches(t, "../../save/testdata/pgmmv/Resources/save/play_1.json")
 	h.click("Variáveis")
-	for text, want := range map[string]string{"1.125": "1.125", " −2.500 ": "-2.5"} {
+	for text, want := range map[string]string{"1.125": "1.125", " −2.500 ": "-2.500"} {
 		h.swEnter("Valor de 2010 Vidas", text)
 		if got := h.swVar(2010); got != want {
 			t.Errorf("%q virou %q, esperava %q", text, got, want)

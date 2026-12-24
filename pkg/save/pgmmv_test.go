@@ -125,12 +125,12 @@ func TestPGMMVTreeKeepsTheNumberKind(t *testing.T) {
 	}
 }
 
-// O jogo escreve alguns números com um último dígito diferente do que o Go escolhe:
+// O jogo nem sempre escreve um número com os mesmos dígitos que o Go escolheria:
 // quem digita de volta o valor antigo precisa ver o save como estava.
 func TestPGMMVKeepsTheTypedNumber(t *testing.T) {
 	d := mustOpen(t, pgmmvSample).Doc
 	for text, want := range map[string]string{
-		"170.63333129882813": "170.63333129882813", "1e21": "1e21", "2.500": "2.5", "-0": "0", "-0.0": "0",
+		"170.63333129882813": "170.63333129882813", "7344.9000000000009": "7344.9000000000009", "1e21": "1e21", "2.500": "2.500", "-0": "0", "-0.0": "0",
 	} {
 		if err := d.SetVariable(2010, text); err != nil {
 			t.Fatal(err)

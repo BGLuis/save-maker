@@ -130,12 +130,13 @@ func pgmmvNumber(text string, decimal bool) (string, error) {
 	if err != nil {
 		return "", errors.New("número grande demais para o jogo")
 	}
-	// Ele também recusa formas longas de números que cabem, como 0e999.
+	// Ele também recusa zeros como 0e999 e textos de centenas de dígitos com expoente. Os
+	// números que ele escreve têm menos de 30 caracteres e ficam como estão.
 	short, err := json.Marshal(f)
 	if err != nil {
 		return "", err
 	}
-	if len(short) < len(n) {
+	if f == 0 || len(n) > 30 {
 		n = string(short)
 	}
 	if !isDecimal(n) {
