@@ -12,19 +12,20 @@ import (
 	"github.com/BGLuis/save-maker/pkg/ojson"
 )
 
-// jsonDoc é a base dos saves em JSON: o arquivo inteiro (file) e o nó que contém
-// os dados do jogo (root).
+// jsonDoc é a base dos saves em JSON: o texto original, o arquivo inteiro (file) e o
+// nó que contém os dados do jogo (root).
 type jsonDoc struct {
 	db     *gamedb.DB
 	engine string
 	box    container
+	text   []byte
 	file   any
 	root   *ojson.Object
 }
 
 func (d *jsonDoc) Engine() string            { return d.engine }
 func (d *jsonDoc) Container() string         { return d.box.describeJSON() }
-func (d *jsonDoc) Bytes() ([]byte, error)    { return d.box.encode(d.file), nil }
+func (d *jsonDoc) Bytes() ([]byte, error)    { return d.box.wrap(ojson.Rewrite(d.text, d.file)), nil }
 func (d *jsonDoc) snapshot() ([]byte, error) { return ojson.Marshal(d.file), nil }
 
 func (d *jsonDoc) restore(data []byte) error {
@@ -53,8 +54,8 @@ func (d *jsonDoc) bind(v any) error {
 	return nil
 }
 
-func bindJSON(v any, box container, engine string, db *gamedb.DB) (Document, error) {
-	d := &jsonDoc{db: db, engine: engine, box: box}
+func bindJSON(text []byte, v any, box container, engine string, db *gamedb.DB) (Document, error) {
+	d := &jsonDoc{db: db, engine: engine, box: box, text: text}
 	if err := d.bind(v); err != nil {
 		return nil, err
 	}

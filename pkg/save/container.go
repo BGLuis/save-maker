@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/BGLuis/save-maker/pkg/lzstring"
@@ -79,12 +80,14 @@ func layerNamed(name string) *layer {
 // container descreve as camadas que embrulham o save, de fora para dentro. Os
 // nomes são os que a versão Python grava nos JSON exportados.
 type container struct {
-	outer  string // none ou a primeira camada
-	inner  []string
-	indent bool
-	nuls   int   // bytes nulos no fim do JSON, que o buffer_save do GameMaker deixa
-	pack   *pack // ZIP ou TAR que guarda o arquivo com essas camadas
+	outer string // none ou a primeira camada
+	inner []string
+	pads  []pad // o que havia em volta de cada camada no arquivo aberto, de fora para dentro
+	pack  *pack // ZIP ou TAR que guarda o arquivo com essas camadas
 }
+
+// pad são os espaços em volta de uma camada em texto, que precisam voltar ao arquivo.
+type pad struct{ head, tail string }
 
 func (c container) String() string {
 	return strings.Join(append([]string{c.outer}, c.inner...), "+")
@@ -111,7 +114,8 @@ func (c container) describeJSON() string {
 	return c.String()
 }
 
-func (c container) add(l *layer) container {
+func (c container) add(l *layer, p pad) container {
+	c.pads = append(slices.Clip(c.pads), p)
 	if c.bare() && !l.text {
 		c.outer = l.name
 	} else {
@@ -133,7 +137,7 @@ func parseContainer(s string) (container, error) {
 		if depth++; depth > maxLayers {
 			return container{}, fmt.Errorf("%q tem mais de %d camadas de compressão", s, maxLayers)
 		}
-		c = c.add(l)
+		c = c.add(l, pad{})
 	}
 	return c, nil
 }
@@ -223,10 +227,11 @@ func unwrap(data []byte, limit int, try func(data []byte, box container) bool) e
 		if depth == maxLayers {
 			return errNotJSON
 		}
+		text, spaces := trimSpace(data)
 		for i := range layers {
-			l, in := &layers[i], data
+			l, in, around := &layers[i], data, pad{}
 			if l.text {
-				in = bytes.TrimSpace(data)
+				in, around = text, spaces
 			}
 			out := l.open(in, min(limit, maxLayer)+1)
 			if len(out) == 0 {
@@ -235,7 +240,7 @@ func unwrap(data []byte, limit int, try func(data []byte, box container) bool) e
 			if limit -= len(out); limit < 0 || len(out) > maxLayer {
 				return errTooLarge
 			}
-			if err := walk(out, box.add(l), depth+1); err != errNotJSON {
+			if err := walk(out, box.add(l, around), depth+1); err != errNotJSON {
 				return err
 			}
 		}
@@ -244,24 +249,25 @@ func unwrap(data []byte, limit int, try func(data []byte, box container) bool) e
 	return walk(data, container{outer: "none"}, 0)
 }
 
+func trimSpace(data []byte) ([]byte, pad) {
+	left := bytes.TrimLeftFunc(data, unicode.IsSpace)
+	text := bytes.TrimRightFunc(left, unicode.IsSpace)
+	return text, pad{string(data[:len(data)-len(left)]), string(left[len(text):])}
+}
+
 func decodeJSON(data []byte) (v any, box container, err error) {
 	err = unwrap(data, maxInflated, func(data []byte, at container) (ok bool) {
-		v, box, ok = parseJSON(data, at)
+		box = at
+		v, ok = parseJSON(data)
 		return ok
 	})
 	return v, box, err
 }
 
-func parseJSON(data []byte, box container) (any, container, bool) {
-	text := bytes.TrimRight(data, "\x00")
-	box.nuls = len(data) - len(text)
-	text = bytes.TrimSpace(text)
-	v, err := ojson.Parse(text)
-	if err != nil || !isContainerNode(v) {
-		return nil, box, false
-	}
-	box.indent = bytes.HasPrefix(text, []byte("{\n")) || bytes.HasPrefix(text, []byte("{\r\n"))
-	return v, box, true
+// parseJSON ignora os bytes nulos que o buffer_save do GameMaker deixa no fim.
+func parseJSON(data []byte) (any, bool) {
+	v, err := ojson.Parse(bytes.TrimSpace(bytes.TrimRight(data, "\x00")))
+	return v, err == nil && isContainerNode(v)
 }
 
 func isContainerNode(v any) bool {
@@ -273,19 +279,19 @@ func isContainerNode(v any) bool {
 }
 
 func (c container) encode(root any) []byte {
-	text := ojson.Marshal
-	if c.indent {
-		text = ojson.MarshalIndent
-	}
-	return c.wrap(append(text(root), make([]byte, c.nuls)...))
+	return c.wrap(ojson.Marshal(root))
 }
 
 func (c container) wrap(data []byte) []byte {
-	for _, name := range slices.Backward(c.inner) {
-		data = layerNamed(name).wrap(data)
-	}
+	names := c.inner
 	if c.outer != "none" {
-		data = layerNamed(c.outer).wrap(data)
+		names = slices.Concat([]string{c.outer}, c.inner)
+	}
+	for i, name := range slices.Backward(names) {
+		data = layerNamed(name).wrap(data)
+		if i < len(c.pads) && c.pads[i] != (pad{}) {
+			data = slices.Concat([]byte(c.pads[i].head), data, []byte(c.pads[i].tail))
+		}
 	}
 	if c.pack != nil {
 		return c.pack.replace(data)
