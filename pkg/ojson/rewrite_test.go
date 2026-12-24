@@ -45,6 +45,31 @@ func TestRewriteChangesOnlyWhatIsDifferent(t *testing.T) {
 	}
 }
 
+// Um texto pode guardar outro JSON, e o jogo escolheu os escapes dele: só o trecho que
+// mudou pode ser escrito de outro jeito.
+func TestRewriteKeepsTheEscapesAroundAnEditedText(t *testing.T) {
+	for _, c := range []struct{ in, old, next, want string }{
+		{`["{\u0022a\u0022:1,\u0022b\u0022:\"\/\"}"]`, `:1`, `:25`, `["{\u0022a\u0022:25,\u0022b\u0022:\"\/\"}"]`},
+		{`["caf\u00e9 \ud83d\ude00!"]`, "!", "\n?", `["caf\u00e9 \ud83d\ude00\n?"]`},
+		// Os dois caracteres começam com os mesmos bytes: o escape troca inteiro.
+		{`["\u00e9\/"]`, "é", "è", `["è\/"]`},
+		{`["\ud83d\ude00\/"]`, "😀", "😁", `["😁\/"]`},
+		{`["\/aa\/"]`, "aa", "aaa", `["\/aaa\/"]`},
+		{`["\/a\/"]`, "a", "", `["\/\/"]`},
+		{`["\/"]`, "/", "", `[""]`},
+	} {
+		v, err := Parse([]byte(c.in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := v.(*Array).Items
+		items[0] = strings.Replace(items[0].(string), c.old, c.next, 1)
+		if got := string(Rewrite([]byte(c.in), v)); got != c.want {
+			t.Errorf("%s: got %s, esperava %s", c.in, got, c.want)
+		}
+	}
+}
+
 func TestRewriteLimitsCopiedGaps(t *testing.T) {
 	wide := strings.Repeat(" ", 1<<16)
 	nulls := strings.Repeat("null,", 5000) + "null"
@@ -87,6 +112,7 @@ func FuzzRewrite(f *testing.F) {
 	for _, in := range []string{
 		`{"a":1,"b":[1,2,{"c":"\u00e9"}]}`, "{\n  \"a\" : [ ] ,\n\t\"b\":{ }\n}", `[1 , 2,"x"]`, `{"a":1,"a":{"b":2}}`, `[[],{},[{}]]`,
 		"[\"\xed\xe3o\"]", "[\"\xed\xa0\xbd\xed\xb8\x80\"]",
+		`["\ud83dx\ude00"]`, `["\/caf\u00e9\u0022 \ud83d\ude00"]`,
 	} {
 		f.Add([]byte(in), []byte(in))
 	}
