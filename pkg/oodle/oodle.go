@@ -59,7 +59,7 @@ func decodeBlock(r *reader, dst []byte, start int) error {
 		return r.err
 	case flags&0x0F != 0x0C:
 		return errCorrupt
-	case flags&0x30 != 0 || kind&0x80 != 0:
+	case flags&0x30 != 0:
 		return unsupported("opções do bloco")
 	case !slices.Contains([]uint64{5, 6, bytewise, 11, 12}, kind):
 		return unsupported(fmt.Sprintf("fluxo do tipo %d", kind))

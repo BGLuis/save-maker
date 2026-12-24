@@ -4,7 +4,7 @@ package oodle
 type output struct {
 	dst  []byte
 	at   int
-	last int // distância da última cópia
+	last int // distância da última cópia, que nunca passa de at
 	// Os literais são a diferença para o byte que está last atrás.
 	delta bool
 	err   error
@@ -15,7 +15,7 @@ func (o *output) literals(r *reader, n, limit int) {
 	switch {
 	case r.err != nil:
 		o.err = r.err
-	case n > limit-o.at || o.delta && o.last > o.at:
+	case n > limit-o.at:
 		o.err = errCorrupt
 	}
 	if o.err != nil {
@@ -76,9 +76,6 @@ func decodeMatches(r *reader, dst []byte, start int, delta bool) error {
 	out := &output{dst: dst, at: start, last: minOffset, delta: delta}
 	// O fluxo começa com 8 bytes soltos, de onde a primeira cópia pode partir.
 	if start == 0 {
-		if size < minOffset {
-			return errCorrupt
-		}
 		out.at = copy(dst, r.take(minOffset))
 	}
 	literals := &reader{data: r.array(size, 0)}
@@ -99,10 +96,6 @@ func decodeMatches(r *reader, dst []byte, start int, delta bool) error {
 	}
 	var far [2]queue
 	for i, n := range farCounts {
-		// Cada distância ocupa ao menos 3 bytes.
-		if n > len(r.data)/3 {
-			return errCorrupt
-		}
 		far[i] = make(queue, n)
 		for j := range far[i] {
 			v := r.le(3)

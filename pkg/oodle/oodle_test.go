@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -40,6 +41,14 @@ func TestCompressedStreams(t *testing.T) {
 			t.Errorf("%s: saída diferente", name)
 		}
 	}
+}
+
+var noOffsets = slices.Concat(le(2, 0), le(3, 0))
+
+// matches monta um trecho de cópias e literais que não são diferenças.
+func matches(parts ...[]byte) []byte {
+	body := bytes.Join(parts, nil)
+	return append(be(3, 1<<23|1<<19|len(body)), body...)
 }
 
 func be(n, v int) []byte {
@@ -228,9 +237,9 @@ func TestLayoutBeyondTheFirstHalf(t *testing.T) {
 		t.Fatalf("dois blocos: %v", err)
 	}
 
-	// Uma distância de 12 MB usa um quarto byte.
+	// Uma distância de 12 MB usa um quarto byte, que só deixa de ser zero depois de 16 MB.
 	want, stream := noise(12, blockSize), slices.Concat([]byte{0xCC, 6}, noise(12, blockSize))
-	for i := range 60 {
+	for i := range 70 {
 		stream = append(stream, repeatedBlock(byte(i))...)
 		want = append(want, bytes.Repeat([]byte{byte(i)}, blockSize)...)
 	}
@@ -280,12 +289,54 @@ func TestRunLengthCommands(t *testing.T) {
 			}
 		}
 	}
+	for name, c := range map[string]struct {
+		data []byte
+		size int
+	}{
+		"literais além do que há":   {append(packed(3, 3, 7), 0x3A), 8},
+		"literal que sobra":         {slices.Concat([]byte{0}, seven, []byte{'h', 0x38}), 10},
+		"comando que sobra":         {slices.Concat([]byte{0x80, 7}, seven, []byte{0, 0x38}), 10},
+		"troca o byte sem literal":  {[]byte{0x80, 0, 0x4F, 0x01}, 4},
+		"literal lido como comando": {[]byte{0, 0x4F, 0x3E}, 8},
+	} {
+		if _, err := runLength(c.data, c.size, 0); err == nil {
+			t.Errorf("%s: aceito", name)
+		}
+	}
 	nested := []byte{7}
 	for range maxDepth + 1 {
 		nested = slices.Concat([]byte{0x30}, be(4, 100<<18|len(nested)), nested, []byte{0x3F})
 	}
 	if _, err := runLength(nested, 200, 0); err == nil || !strings.Contains(err.Error(), "aninhados") {
 		t.Errorf("vetores aninhados sem limite: %v", err)
+	}
+}
+
+func TestCodeDescriptions(t *testing.T) {
+	zeros := func(n int) string { return strings.Repeat("0", n) }
+	unary := func(n int) string { return zeros(n) + "1" }
+	// Dois códigos de um bit. Depois da quantidade de intervalos e dos tamanhos vêm os
+	// intervalos.
+	two := func(spans, rest string) string {
+		return "10" + "00" + "00000001" + spans + unary(13) + unary(9) + rest
+	}
+	for name, c := range map[string]struct {
+		bits string
+		ok   bool
+	}{
+		"bytes 0 e 1":              {two("00", ""), true},
+		"pula um byte":             {two("01", unary(0)+"0"), true},
+		"usa dois e pula um":       {two("10", unary(1)+unary(0)+"0"+"0"), true},
+		"usa mais do que há":       {two("10", unary(1)+unary(0)+"1"+"0"), false},
+		"pula além do byte 255":    {two("01", unary(8)+zeros(9)), false},
+		"pula com um número longo": {two("01", unary(70)+zeros(69)+"10"), false},
+		"um código de zero bits":   {"10" + "00" + "00000000" + "0" + unary(15), false},
+		"um código de 12 bits":     {"10" + "00" + "00000000" + "0" + unary(8), false},
+		"cortada":                  {"10000000", false},
+	} {
+		if _, err := readTable(&bitReader{data: bitString(c.bits)}); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -315,6 +366,111 @@ func TestDamagedStreams(t *testing.T) {
 	for name, stream := range unknown {
 		if _, err := Decode(stream, 8); err == nil || !strings.Contains(err.Error(), "não é suportada") {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func change(data []byte, at int, b byte) []byte {
+	data[at] = b
+	return data
+}
+
+// packed monta um vetor comprimido de size bytes.
+func packed(kind, size int, data ...byte) []byte {
+	return append(be(5, kind<<36|(size-1)<<18|len(data)), data...)
+}
+
+func bitString(bits string) (out []byte) {
+	for len(bits)%8 != 0 {
+		bits += "0"
+	}
+	for i := range len(bits) / 8 {
+		n, _ := strconv.ParseUint(bits[8*i:8*i+8], 2, 8)
+		out = append(out, byte(n))
+	}
+	return out
+}
+
+// Cada fluxo recusado daqui tem um defeito só: o aceito que vem antes dele mostra que o
+// resto está certo.
+func TestHostileStreams(t *testing.T) {
+	// tail põe o que se quer testar em um segundo trecho, porque um grupo não pode ser
+	// maior do que o bloco e o primeiro trecho, de um byte repetido, dá essa folga.
+	tail := func(parts ...[]byte) []byte { return block(packed(3, chunkSize, 7), matches(parts...)) }
+	none := storedArray(nil)
+	literals := func(array []byte) []byte { return tail(array, none, noOffsets) }
+	near := func(offset int) []byte {
+		return tail(none, storedArray([]byte{8 << 3}), le(2, 1), le(2, offset), le(3, 0))
+	}
+	far := func(offset int) []byte {
+		return tail(none, storedArray([]byte{8 - 5}), le(2, 0), le(3, 1<<12), le(3, offset))
+	}
+	split := func(high, low []byte) []byte {
+		return tail(none, storedArray([]byte{8 << 3}), le(2, 0xFFFF), storedArray(high), storedArray(low), le(3, 0))
+	}
+	halves := func(at int) []byte {
+		return block(matches(noise(1, 8), packed(3, halfSize, 7), none, le(2, at), noOffsets))
+	}
+	twelve := storedArray(noise(2, 12))
+
+	// Tamanhos de código 1, depois 1 ou 2: a descrição guarda a diferença para uma
+	// estimativa. São 30 bytes em três fluxos de 10 bits.
+	const two, first, second, incomplete, third = "10" + "00" + "00000001" + "00", "00000000000001", "0000000001", "00000001", "00000001"
+	const three = "10" + "00" + "00000010" + "00"
+	huffman := func(description string, streams ...byte) []byte {
+		return literals(packed(2, 30, append(bitString(description), streams...)...))
+	}
+
+	for _, c := range []struct {
+		name   string
+		size   int // depois do primeiro trecho
+		stream []byte
+		ok     bool
+	}{
+		{"cópia de 8 bytes atrás", 8, near(8), true},
+		{"cópia de 4 bytes atrás", 8, near(4), false},
+		{"cópia além do fim", 7, near(8), false},
+		{"cópia do começo", 8, far(chunkSize), true},
+		{"cópia de antes do começo", 8, far(chunkSize + 1), false},
+
+		{"vetor comprimido", 12, literals(packed(3, 12, 7)), true},
+		{"vetor comprimido maior que o trecho", 12, literals(packed(3, 13, 7)), false},
+		{"vetor que a compressão não reduziu", 12, literals(packed(3, 12, slices.Concat([]byte{0}, noise(2, 12), []byte{12, 0x10})...)), false},
+		{"vetor sem compressão", 12, literals(twelve), true},
+		{"vetor sem compressão maior que o trecho", 11, literals(twelve), false},
+		{"literais que não vieram", 13, literals(twelve), false},
+
+		{"divisão dos comandos no fim", halfSize + 8 - chunkSize, halves(0), true},
+		{"divisão dos comandos além do fim", halfSize + 8 - chunkSize, halves(1), false},
+		{"distâncias em dois vetores", 8, split([]byte{0}, []byte{9}), true},
+		{"distâncias em dois vetores diferentes", 8, split([]byte{0}, nil), false},
+		{"distância curta que não veio", 8, tail(none, storedArray([]byte{8 << 3}), noOffsets), false},
+		{"distância longa que não veio", 8, tail(none, storedArray([]byte{8 - 5}), noOffsets), false},
+		{"distâncias longas contadas a mais", 12, tail(twelve, none, le(2, 0), le(3, 5<<12)), false},
+		{"literais que passam da metade", halfSize + 72 - chunkSize, block(matches(noise(1, 8), packed(3, halfSize+64, 7), storedArray([]byte{0}),
+			le(2, 1), noOffsets, []byte{252}, le(2, (halfSize-64-252)/4))), false},
+		{"tamanho longo que não veio", 92, tail(packed(3, 92, 7), storedArray([]byte{0}), noOffsets), false},
+
+		{"Huffman", 30, huffman(two+first+second, 2, 0, 0x0F, 1, 0x3C, 0xFF, 2), true},
+		{"Huffman com o primeiro fluxo curto", 30, huffman(two+first+second, 1, 0, 0x0F, 0x3C, 0xFF, 2), false},
+		{"Huffman com os outros fluxos curtos", 30, huffman(two+first+second, 2, 0, 0x0F, 1, 0x3C, 0xFF), false},
+		{"Huffman com códigos faltando", 30, huffman(two+first+incomplete, 2, 0, 0x0F, 1, 0x3C, 0xFF, 2), false},
+		{"Huffman com códigos demais", 30, huffman(three+first+second+third, 2, 0, 0x0F, 1, 0x3C, 0xFF, 2), false},
+
+		{"trecho que não veio", 12, block(packed(3, chunkSize, 7)), false},
+		{"trecho com um vetor sem compressão", 12, block(packed(3, chunkSize, 7), twelve), false},
+		{"trecho sem compressão com modo", 14, literals(packed(3, 14, 7)), false},
+		{"trecho com modo desconhecido", 12, block(packed(3, chunkSize, 7), change(matches(twelve, none, noOffsets), 0, 0x90)), false},
+		{"bloco de um byte repetido", 0, repeatedBlock(7), true},
+		{"bloco de um byte repetido sem a opção", 0, change(repeatedBlock(7), 2, 3), false},
+		{"bloco sem compressão", 4 - chunkSize, []byte{0xCC, 6, 1, 2, 3, 4}, true},
+		{"bloco com outro começo", 4 - chunkSize, []byte{0xC0, 6, 1, 2, 3, 4}, false},
+		{"bloco com opção desconhecida", 4 - chunkSize, []byte{0xDC, 6, 1, 2, 3, 4}, false},
+		{"grupo com bytes a mais", 12, block(packed(3, chunkSize, 7), matches(twelve, none, noOffsets), []byte{0}), false},
+		{"grupo maior que o bloco", 20 - chunkSize, block(matches(noise(1, 8), twelve, none, noOffsets)), false},
+	} {
+		if _, err := Decode(c.stream, chunkSize+c.size); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }

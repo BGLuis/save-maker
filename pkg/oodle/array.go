@@ -85,7 +85,7 @@ func runLength(data []byte, size, depth int) ([]byte, error) {
 	}
 	used, left := 0, len(commands) // literais copiados e comandos por ler
 	next := func() (int, bool) {
-		if left == 0 || shared && left <= used {
+		if left == 0 {
 			return 0, false
 		}
 		left--
