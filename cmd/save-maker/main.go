@@ -378,7 +378,7 @@ func runImport(args []string, out io.Writer) error {
 	if err := save.CheckImportTarget(paths[1]); err != nil {
 		return err
 	}
-	if err := fsutil.Backup(paths[1]); err != nil {
+	if _, err := fsutil.BackupKeeping(paths[1], paths[0]); err != nil {
 		return err
 	}
 	if err := fsutil.WriteAtomic(paths[1], raw); err != nil {

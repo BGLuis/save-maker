@@ -34,6 +34,9 @@ type File struct {
 	dirty      bool
 	backedUp   bool
 	password   string // vazia num save que abre sem ela
+	// touched são os arquivos abertos, gravados e copiados nesta sessão. Um backup
+	// novo não pode cair sobre eles: um pode ser a única cópia do original.
+	touched []string
 }
 
 // Open abre um save e procura o banco de dados do jogo ao lado dele.
@@ -54,7 +57,7 @@ func OpenWithPassword(path, password string) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
-	f := &File{Path: abs, Doc: doc, DB: db, password: password}
+	f := &File{Path: abs, Doc: doc, DB: db, password: password, touched: []string{abs}}
 	if f.saved, err = doc.snapshot(); err != nil {
 		return nil, err
 	}
@@ -263,7 +266,8 @@ func (f *File) Dirty() bool { return f.dirty }
 
 // Save grava em dst, ou no arquivo de origem se dst for vazio. O arquivo
 // existente é copiado para .bak na primeira gravação da sessão, para que o
-// backup continue sendo a versão anterior às edições.
+// backup continue sendo a versão anterior às edições. Se o .bak for um arquivo
+// desta sessão, a cópia ganha outro nome.
 func (f *File) Save(dst string) error {
 	if dst == "" {
 		dst = f.Path
@@ -279,13 +283,20 @@ func (f *File) Save(dst string) error {
 	if _, err := f.Reread(filepath.Base(dst), data, f.DB); err != nil {
 		return fmt.Errorf("o save gerado não pôde ser relido e não foi gravado: %w", err)
 	}
+	backup := ""
 	if dst != f.Path || !f.backedUp {
-		if err := fsutil.Backup(dst); err != nil {
+		if backup, err = fsutil.BackupKeeping(dst, f.touched...); err != nil {
 			return err
 		}
 	}
 	if err := fsutil.WriteAtomic(dst, data); err != nil {
 		return err
+	}
+	if dst != f.Path {
+		f.touched = append(f.touched, dst)
+	}
+	if backup != "" {
+		f.touched = append(f.touched, backup)
 	}
 	f.Path, f.backedUp, f.dirty = dst, true, false
 	f.saved, err = f.Doc.snapshot()

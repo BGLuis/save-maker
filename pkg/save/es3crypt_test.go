@@ -7,6 +7,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -319,13 +320,15 @@ func TestES3DamageIsNotTakenForACipher(t *testing.T) {
 		if len(c.data)%16 != 0 || len(c.data) < 32 {
 			t.Fatalf("%s: %d bytes não passam por um save cifrado", name, len(c.data))
 		}
-		for _, password := range []string{"", testPassword} {
-			_, err := DecodeWithPassword("SaveFile.es3", c.data, password, &gamedb.DB{})
-			if err == nil || errors.Is(err, ErrPassword) || errors.Is(err, ErrWrongPassword) || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("%s, senha %q: %v", name, password, err)
-			}
-			if c.want == "danificado" && strings.Contains(err.Error(), "não é JSON") {
-				t.Errorf("%s: a mensagem nega o que o arquivo é: %v", name, err)
+		for _, file := range []string{"SaveFile.es3", "SAVEFILE.ES3.BAK"} {
+			for _, password := range []string{"", testPassword} {
+				_, err := DecodeWithPassword(file, c.data, password, &gamedb.DB{})
+				if err == nil || errors.Is(err, ErrPassword) || errors.Is(err, ErrWrongPassword) || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("%s em %s, senha %q: %v", name, file, password, err)
+				}
+				if c.want == "danificado" && strings.Contains(err.Error(), "não é JSON") {
+					t.Errorf("%s em %s: a mensagem nega o que o arquivo é: %v", name, file, err)
+				}
 			}
 		}
 	}
@@ -379,6 +382,151 @@ func TestES3PasswordBackupOpens(t *testing.T) {
 		if got := decodeES3(t, "SaveFile.es3.bak", text).Engine(); got != engine {
 			t.Errorf("%q, esperava %q", got, engine)
 		}
+	}
+}
+
+func TestES3PasswordIsAskedByName(t *testing.T) {
+	sealed := lockES3(t, testPassword, []byte(readES3(t)))
+	for name, asks := range map[string]bool{
+		"a.es3": true, "A.ES3": true, "a.es3.bak": true, "A.Es3.BAK": true, "a.es3.bak.bak": true,
+		"a.bak": false, "a.es3.txt": false, "es3": false,
+	} {
+		if _, err := Decode(name, sealed, &gamedb.DB{}); errors.Is(err, ErrPassword) != asks {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Cortado fora de um bloco, nem o save nem a cópia têm senha a pedir.
+	for _, name := range []string{"a.es3", "a.es3.bak"} {
+		if _, err := Decode(name, sealed[:len(sealed)-5], &gamedb.DB{}); err != errES3Unreadable {
+			t.Errorf("%s cortado: %v", name, err)
+		}
+	}
+}
+
+func TestES3PasswordOpensAnEmptySave(t *testing.T) {
+	d, err := DecodeWithPassword("a.es3", lockES3(t, testPassword, []byte("{}")), testPassword, nil)
+	if err != nil || plain(t, d) != "{}" {
+		t.Error(err)
+	}
+}
+
+// Recuperar a cópia por cima do save estragado não pode custar nenhum dos dois.
+func TestSavingABackupOverTheSaveKeepsBoth(t *testing.T) {
+	src := readES3(t)
+	withGold := func(gold string) string { return strings.Replace(src, `"value" : 250`, `"value" : `+gold, 1) }
+	seal := func(text string) string { return string(lockES3(t, testPassword, []byte(text))) }
+	bare := func(text string) string { return text }
+	for name, c := range map[string]struct {
+		pack        func(string) string
+		dst, opened string
+		taken       int                                   // nomes seguintes já ocupados
+		via         func(t *testing.T, dir string) string // por onde o save é aberto
+	}{
+		"com senha":      {seal, "SaveFile.es3", "SaveFile.es3.bak", 2, nil},
+		"sem senha":      {bare, "SaveFile.es3", "SaveFile.es3.bak", 0, nil},
+		"cópia da cópia": {seal, "SaveFile.es3.bak", "SaveFile.es3.bak.bak", 0, nil},
+		"por outro caminho": {seal, "SaveFile.es3", "SaveFile.es3.bak", 0, func(t *testing.T, dir string) string {
+			link := filepath.Join(t.TempDir(), "atalho")
+			if err := os.Symlink(dir, link); err != nil {
+				t.Skip(err)
+			}
+			return link
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			dst, opened := filepath.Join(dir, c.dst), filepath.Join(dir, c.opened)
+			files := map[string]string{dst: c.pack(withGold("1")), opened: c.pack(src)}
+			// Quem já ocupa o nome seguinte também não se perde.
+			free := opened + ".bak"
+			for range c.taken {
+				files[free] = "outra cópia"
+				free += ".bak"
+			}
+			for path, body := range files {
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			from := dir
+			if c.via != nil {
+				from = c.via(t, dir)
+			}
+			f := unlockES3(t, filepath.Join(from, c.opened))
+			mustEdit(t, f, func(d Document) error { return d.SetGold(9999) })
+			if err := f.Save(dst); err != nil {
+				t.Fatal(err)
+			}
+			want := maps.Clone(files)
+			delete(want, dst)
+			want[free] = files[dst]
+			for path, want := range want {
+				if got, _ := os.ReadFile(path); string(got) != want {
+					t.Errorf("%s não guarda o que devia (%d bytes, esperava %d)", filepath.Base(path), len(got), len(want))
+				}
+			}
+			if got := plain(t, unlockES3(t, dst).Doc); got != withGold("9999") {
+				t.Error("o save novo não tem a edição")
+			}
+			if c.pack(src) != src {
+				if _, err := Open(dst); !errors.Is(err, ErrPassword) {
+					t.Errorf("o save novo perdeu a senha: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// Ir a outro arquivo e voltar é uma gravação nova, mas o .bak ainda é o original.
+func TestSavingBackAndForthKeepsTheOriginal(t *testing.T) {
+	path := copyFixture(t, es3Fixture)
+	f := mustOpen(t, path)
+	for i, dst := range []string{path, filepath.Join(filepath.Dir(path), "Outro.es3"), path} {
+		mustEdit(t, f, func(d Document) error { return d.SetGold(1000 + i) })
+		if err := f.Save(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := os.ReadFile(path + ".bak"); string(got) != readES3(t) {
+		t.Error("o original se perdeu")
+	}
+}
+
+// O .bak também pode ser o que acabou de ser gravado, com as edições.
+func TestSavingOverTheNameOfTheLastCopyKeepsIt(t *testing.T) {
+	f := mustOpen(t, copyFixture(t, es3Fixture))
+	dst := copyFixture(t, es3Fixture)
+	mustEdit(t, f, func(d Document) error { return d.SetGold(1000) })
+	if err := f.Save(dst + ".bak"); err != nil {
+		t.Fatal(err)
+	}
+	mustEdit(t, f, func(d Document) error { return d.SetGold(2000) })
+	if err := f.Save(dst); err != nil {
+		t.Fatal(err)
+	}
+	if got := gold(t, mustOpen(t, dst+".bak")); got != 1000 {
+		t.Errorf("a cópia gravada antes agora tem ouro %d", got)
+	}
+}
+
+func TestFailedSaveOverTheOriginalLeavesBothFiles(t *testing.T) {
+	src := readES3(t)
+	opened := copyFixture(t, es3Fixture)
+	dir := filepath.Dir(opened)
+	dst := filepath.Join(dir, "a.es3")
+	os.Rename(opened, dst+".bak")
+	os.WriteFile(dst, []byte(`{"gold":{"__type":"int","value":1}}`), 0o644)
+	f := mustOpen(t, dst+".bak")
+	mustEdit(t, f, func(d Document) error { return d.SetGold(9999) })
+	os.Chmod(dir, 0o555)
+	defer os.Chmod(dir, 0o755)
+	if err := f.Save(dst); err == nil {
+		t.Skip("este usuário grava até em pasta só de leitura")
+	}
+	kept, _ := os.ReadFile(dst + ".bak")
+	before, _ := os.ReadFile(dst)
+	if string(kept) != src || !strings.Contains(string(before), `"value":1}`) || !f.Dirty() || f.Path != dst+".bak" {
+		t.Error("a gravação que falhou mudou um arquivo ou o save aberto")
 	}
 }
 

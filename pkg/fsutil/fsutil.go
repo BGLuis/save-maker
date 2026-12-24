@@ -8,22 +8,38 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // Backup copia path para path.bak, se path existir.
 func Backup(path string) error {
+	_, err := BackupKeeping(path)
+	return err
+}
+
+// BackupKeeping é Backup sem passar por cima dos arquivos em keep: se path.bak for um
+// deles, a cópia vai para o primeiro nome livre com mais um .bak no fim. Devolve o
+// nome da cópia, vazio se path não existir.
+func BackupKeeping(path string, keep ...string) (string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := WriteAtomic(path+".bak", data); err != nil {
-		return fmt.Errorf("não foi possível criar o backup: %w", err)
+	name := path + ".bak"
+	if slices.ContainsFunc(keep, func(k string) bool { return SameFile(name, k) }) {
+		for err == nil {
+			name += ".bak"
+			_, err = os.Lstat(name)
+		}
 	}
-	return nil
+	if err := WriteAtomic(name, data); err != nil {
+		return "", fmt.Errorf("não foi possível criar o backup: %w", err)
+	}
+	return name, nil
 }
 
 // WriteAtomic grava por arquivo temporário e renomeação, para que uma queda no

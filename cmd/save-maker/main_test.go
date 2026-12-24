@@ -128,3 +128,18 @@ func TestImportKeepsALockedSave(t *testing.T) {
 		t.Error("o save com senha foi trocado")
 	}
 }
+
+// O backup do destino não pode passar por cima do próprio arquivo importado.
+func TestImportKeepsItsSource(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "a.json")
+	os.WriteFile(dst+".bak", []byte(`{"gold": 250}`), 0o644)
+	os.WriteFile(dst, []byte(`{"gold": 1}`), 0o644)
+	if code, out := exec(t, "import", dst+".bak", dst, "--compression", "none"); code != 0 {
+		t.Fatal(out)
+	}
+	for path, want := range map[string]string{dst: `{"gold":250}`, dst + ".bak": `{"gold": 250}`, dst + ".bak.bak": `{"gold": 1}`} {
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Errorf("%s: %s", filepath.Base(path), got)
+		}
+	}
+}

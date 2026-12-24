@@ -48,7 +48,7 @@ type job struct {
 	done, total int
 	file        string
 	out, err    string
-	kept        bool // a importação trocou um arquivo e deixou a cópia .bak
+	kept        string // o fim do nome da cópia do arquivo que a importação trocou
 
 	found  toolScan // o que as ferramentas acharam no disco
 	reveal bool     // traz o cartão grande para a tela no próximo quadro

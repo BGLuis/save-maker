@@ -285,9 +285,12 @@ func (a *app) importJSON() {
 // writeImport grava o save importado, com cópia do que havia, e o anuncia no
 // cartão grande. Se era o save aberto, relê.
 func (a *app) writeImport(info *gameinfo.Info, dst string, raw []byte) {
-	_, missing := os.Stat(dst)
+	var editing []string
+	if a.doc != nil {
+		editing = append(editing, a.doc.f.Path)
+	}
 	open := a.doc != nil && sameFile(dst, a.doc.f.Path)
-	err := fsutil.Backup(dst)
+	backup, err := fsutil.BackupKeeping(dst, editing...)
 	if err == nil {
 		err = fsutil.WriteAtomic(dst, raw)
 	}
@@ -310,7 +313,7 @@ func (a *app) writeImport(info *gameinfo.Info, dst string, raw []byte) {
 	}
 	a.job = job{
 		queue: a.job.queue, found: a.job.found, id: a.job.id + 1,
-		state: finished, step: importStep, out: dst, kept: missing == nil, reveal: true,
+		state: finished, step: importStep, out: dst, kept: strings.TrimPrefix(backup, dst), reveal: true,
 	}
 	a.chew(chomping)
 }
