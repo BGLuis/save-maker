@@ -325,7 +325,10 @@ func (t *treeState) check(a *app) bool {
 }
 
 func (t *treeState) store(doc save.Document) error {
-	for _, e := range t.pending() {
+	pending := t.pending()
+	// No Adventure Creator, o texto inteiro de uma lista apagaria a edição de um item dela.
+	slices.SortStableFunc(pending, func(a, b *nodeDraft) int { return len(a.path) - len(b.path) })
+	for _, e := range pending {
 		if err := doc.(save.Tree).SetNode(e.path, e.text); err != nil {
 			return fmt.Errorf("%s: %w", strings.Join(e.path, "."), err)
 		}

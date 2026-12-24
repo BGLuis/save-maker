@@ -166,6 +166,25 @@ func TestTreeDraftsStayPerNodeAndSaveTogether(t *testing.T) {
 	}
 }
 
+// No Adventure Creator, o texto de uma lista e os itens dela são o mesmo dado: o que foi
+// digitado nos dois precisa chegar ao arquivo.
+func TestTreeSavesListTextAndItemTogether(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jogo_0.save")
+	text := `{"mainData":{"runtimeVariablesData":"0:1|1:250"}}||{"sceneNumber":5}`
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := openTree(t, path)
+	h.pick("principal", "mainData", "runtimeVariablesData")
+	h.typeValue("0:1|1:250|2:7")
+	h.pick("principal", "mainData", "runtimeVariablesData (lista)", "1")
+	h.typeValue("9")
+	h.Key(ui.Cmd, ui.KeyS)
+	if got := treeDisk(t, path, "principal", "mainData", "runtimeVariablesData"); got != "0:1|1:9|2:7" {
+		t.Errorf("no disco: %s", got)
+	}
+}
+
 func TestTreeInvalidValueBlocksSaving(t *testing.T) {
 	path := mvSave(t, false)
 	original := read(t, path)
@@ -329,7 +348,7 @@ func TestTreeHugeArray(t *testing.T) {
 // CheckNode tem de recusar exatamente o que SetNode recusa, sem mudar o save.
 func TestTreeCheckNodeAgreesWithSetNode(t *testing.T) {
 	files := []string{"../../save/testdata/easysave.es3", "../../save/testdata/gamemaker.ini"}
-	for _, pattern := range []string{"../../save/testdata/gvas/*", "../../save/testdata/nrbf/*", "../../godot/testdata/*"} {
+	for _, pattern := range []string{"../../save/testdata/gvas/*", "../../save/testdata/nrbf/*", "../../save/testdata/adventurecreator/*", "../../godot/testdata/*"} {
 		found, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
