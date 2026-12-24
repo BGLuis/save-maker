@@ -121,6 +121,27 @@ func TestSlotsIncludeNumberedEasySave(t *testing.T) {
 	}
 }
 
+func TestSlotsOfSmileGameBuilder(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "savedata")
+	for _, n := range []string{"Save_10.sgs", "Save_00.sgs", "Save_auto.sgs", "Save_xx.sgs", "MySave_3.sgs", "Save_01.rpgsave"} {
+		touch(t, filepath.Join(dir, n), "x")
+	}
+	if _, _, err := Duplicate(filepath.Join(dir, "Save_10.sgs")); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range Slots(root) {
+		got = append(got, s.Filename)
+	}
+	if want := "Save_00.sgs Save_10.1.sgs Save_10.sgs"; strings.Join(got, " ") != want {
+		t.Errorf("%v, esperava %s", got, want)
+	}
+	if got := GameDir(dir); got != root {
+		t.Errorf("raiz %s", got)
+	}
+}
+
 func TestSlotsOfPixelGameMakerMV(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "Resources", "save")

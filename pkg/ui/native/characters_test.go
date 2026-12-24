@@ -2,6 +2,7 @@ package native
 
 import (
 	"bytes"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,6 +224,45 @@ func fixtureCopy(t *testing.T, name string) string {
 	return write(t, filepath.Join(t.TempDir(), name), string(data))
 }
 
+// sgbSave cria um save do Smile Game Builder com um personagem, dois switches, duas
+// variáveis e, antes do dinheiro, a palavra before.
+func sgbSave(t *testing.T, before int32) string {
+	t.Helper()
+	var hero, party, system []byte
+	put := func(to *[]byte, values ...int32) {
+		for _, v := range values {
+			*to = binary.LittleEndian.AppendUint32(*to, uint32(v))
+		}
+	}
+	block := func(to *[]byte, data []byte) {
+		put(to, int32(len(data)))
+		*to = append(*to, data...)
+	}
+	hero = make([]byte, 16)
+	put(&hero, 1, 30, 20, 30, 20)
+	put(&party, 1)
+	block(&party, hero)
+	put(&party, before, 0, 500)
+	block(&system, []byte{1, 0})
+	put(&system, 2, 0, 7)
+	out := []byte("YUKRDATA")
+	put(&out, 1)
+	block(&out, party)
+	block(&out, system)
+	block(&out, nil)
+	return write(t, filepath.Join(t.TempDir(), "Save_00.sgs"), string(out))
+}
+
+// Sem a posição do dinheiro, a janela não pode mostrar zero nem um campo para ele.
+func TestSmileGameBuilderWithoutMoney(t *testing.T) {
+	for before, has := range map[int32]bool{0: true, 1: false} {
+		h := openFile(t, sgbSave(t, before))
+		if h.a.doc.hasGold != has || len(h.a.doc.party) != 1 {
+			t.Errorf("%d antes: dinheiro %v, grupo %+v", before, h.a.doc.hasGold, h.a.doc.party)
+		}
+	}
+}
+
 func TestEveryEngineKeepsAnEditedStat(t *testing.T) {
 	// Os fixtures de LSD e JSON não têm heróis: o LSD usa o save do liblcf e o
 	// JSON ganha um herói.
@@ -253,6 +293,7 @@ func TestEveryEngineKeepsAnEditedStat(t *testing.T) {
 		{"XP", "1", "HP atual", "hp", "120", fixture("sample.rxdata"), 120},
 		{"2000", "3", "Bônus ataque", "atk_plus", "-12", lsd, -12},
 		{"JSON", "1", "Ataque", "atk", "70", generic, 70},
+		{"Smile", "1", "HP máximo", "maxhp", "2147483647", func(t *testing.T) string { return sgbSave(t, 0) }, 2147483647},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := c.open(t)
