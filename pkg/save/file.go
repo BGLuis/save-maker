@@ -100,8 +100,8 @@ func decode(name string, data []byte, in *pack, budget *int, db *gamedb.DB) (Doc
 				return true
 			}
 		}
-		if v, jsonBox, ok := parseJSON(data, box); ok {
-			doc, docErr = bindJSON(v, jsonBox, jsonEngine, db)
+		if v, ok := parseJSON(data); ok {
+			doc, docErr = bindJSON(data, v, box, jsonEngine, db)
 			return true
 		}
 		if jsonEngine != "" {

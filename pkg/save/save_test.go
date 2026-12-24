@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,11 +87,133 @@ func TestUntouchedSaveIsByteIdentical(t *testing.T) {
 			t.Fatal(err)
 		}
 		out, err := mustOpen(t, src).Doc.Bytes()
-		if err != nil || !bytes.Equal(out, bytes.TrimSpace(raw)) && !bytes.Equal(out, raw) {
+		if err != nil || !bytes.Equal(out, raw) {
 			t.Errorf("%s: %d bytes, esperava %d (%v)", src, len(out), len(raw), err)
 		}
 	}
 }
+
+// Cada motor formata o JSON do seu jeito, e um save só pode diferir do original
+// no valor que a pessoa editou.
+func TestJSONKeepsItsFormatting(t *testing.T) {
+	compact := `{"gold":77,"list":[1,{"a":"b"}],"empty":{}}`
+	pretty := "{\n\t\"gold\": 77,\n\t\"list\": [\n\t\t1,\n\t\t{\n\t\t\t\"a\": \"b\"\n\t\t}\n\t],\n\t\"empty\": {}\n}"
+	for name, text := range map[string]string{
+		"compacto":            compact,
+		"LF no fim":           compact + "\n",
+		"CRLF no fim":         compact + "\r\n",
+		"espaços em volta":    " \n" + compact + "\n\n",
+		"BOM":                 "\uFEFF" + pretty,
+		"nulos após a quebra": compact + "\n\x00\x00",
+		"tabulação":           pretty,
+		"2 espaços":           strings.ReplaceAll(pretty, "\t", "  "),
+		"4 espaços":           strings.ReplaceAll(pretty, "\t", "    ") + "\n",
+		"sem recuo":           strings.ReplaceAll(pretty, "\t", ""),
+		"CRLF":                strings.ReplaceAll(pretty, "\n", "\r\n") + "\r\n",
+		"uma linha":           `{"gold": 77, "list": [1, 2]}`,
+		"escapes":             `{"gold":77,"n":"caf\u00e9 \/"}`,
+	} {
+		for _, box := range []string{"none", "gzip", "none+base64"} {
+			d, err := Decode("a.json", wrapIn(t, box, []byte(text)), &gamedb.DB{})
+			if err != nil {
+				t.Errorf("%s em %s: %v", name, box, err)
+				continue
+			}
+			if out, _ := d.Bytes(); !bytes.Equal(out, wrapIn(t, box, []byte(text))) {
+				t.Errorf("%s em %s: sem edição, o arquivo mudou", name, box)
+			}
+			if err := d.SetGold(5); err != nil {
+				t.Fatal(err)
+			}
+			want := wrapIn(t, box, []byte(strings.Replace(text, "77", "5", 1)))
+			if out, _ := d.Bytes(); !bytes.Equal(out, want) {
+				t.Errorf("%s em %s: a edição mudou mais que o valor", name, box)
+			}
+		}
+	}
+}
+
+func TestSpaceAroundTextLayersIsKept(t *testing.T) {
+	nrbf, err := os.ReadFile(nrbfSample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	json := []byte(`{"party":{"_gold":7}}`)
+	for name, raw := range map[string][]byte{
+		"NRBF em base64":            slices.Concat(toBase64(nrbf), []byte("\r\n")),
+		"JSON em base64":            slices.Concat([]byte("\n"), toBase64(json), []byte(" \n")),
+		"lzstring":                  slices.Concat(wrapIn(t, "none+lzstring", json), []byte("\n")),
+		"base64 dentro de gzip":     wrapIn(t, "gzip", slices.Concat(toBase64(json), []byte("\n"))),
+		"base64 dentro de base64":   slices.Concat(toBase64(slices.Concat(toBase64(json), []byte("\r\n"))), []byte("\n")),
+		"gzip em base64 com quebra": slices.Concat(toBase64(wrapIn(t, "gzip", json)), []byte("\n")),
+	} {
+		d, err := Decode("a.dat", raw, &gamedb.DB{})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if out, _ := d.Bytes(); !bytes.Equal(out, raw) {
+			t.Errorf("%s: sem edição, o arquivo mudou", name)
+		}
+	}
+}
+
+// Muitos codificadores quebram o base64 em linhas de 64 ou 76 colunas, e a edição
+// precisa quebrar o texto novo do mesmo jeito.
+func TestBase64KeepsItsLineBreaks(t *testing.T) {
+	text := `{"gold":77,"s":"` + strings.Repeat("abc", 100) + `"}`
+	broken := func(text, eol string, width int) []byte {
+		var lines []string
+		for line := range slices.Chunk(toBase64([]byte(text)), width) {
+			lines = append(lines, string(line))
+		}
+		return []byte(strings.Join(lines, eol))
+	}
+	edited := strings.Replace(text, "77", "123456789", 1)
+	for name, wrap := range map[string]func(text string) []byte{
+		"76 colunas com CRLF": func(text string) []byte { return append(broken(text, "\r\n", 76), "\r\n"...) },
+		"64 colunas com LF":   func(text string) []byte { return broken(text, "\n", 64) },
+		"CR":                  func(text string) []byte { return broken(text, "\r", 76) },
+		"dentro de gzip":      func(text string) []byte { return wrapIn(t, "gzip", broken(text, "\n", 76)) },
+		"dentro de base64":    func(text string) []byte { return broken(string(broken(text, "\n", 64)), "\r\n", 76) },
+	} {
+		d, err := Decode("a.dat", wrap(text), &gamedb.DB{})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if out, _ := d.Bytes(); !bytes.Equal(out, wrap(text)) {
+			t.Errorf("%s: sem edição, o arquivo mudou", name)
+		}
+		if err := d.SetGold(123456789); err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := d.Bytes(); !bytes.Equal(out, wrap(edited)) {
+			t.Errorf("%s: a edição mudou as quebras de linha", name)
+		}
+	}
+}
+
+// Repetir a quebra de um arquivo hostil a cada linha nova esgotaria a memória.
+func TestOddBase64LineBreaksAreNotRepeated(t *testing.T) {
+	json := `{"gold":7,"s":"` + strings.Repeat("abc", 100) + `"}`
+	text := string(toBase64([]byte(json)))
+	for name, raw := range map[string]string{
+		"quebra enorme":        text[:40] + strings.Repeat("\n", 1<<16) + text[40:80] + strings.Repeat("\n", 1<<16) + text[80:],
+		"primeira linha curta": text[:1] + "\r\n" + text[1:],
+	} {
+		d, err := Decode("a.dat", []byte(raw), &gamedb.DB{})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if out, _ := d.Bytes(); string(out) != text {
+			t.Errorf("%s: %d bytes, esperava %d", name, len(out), len(text))
+		}
+	}
+}
+
+func toBase64(data []byte) []byte { return layerNamed("base64").wrap(data) }
 
 // Toda edição oferecida pela interface precisa sobreviver a gravar e reabrir.
 func TestEditsPersistInEveryFormat(t *testing.T) {

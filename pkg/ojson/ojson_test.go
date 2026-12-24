@@ -25,6 +25,22 @@ func TestParseSurrogatePairEscape(t *testing.T) {
 	}
 }
 
+// Desfazer uma edição passa o save por Marshal e Parse, e alguns jogos gravam texto
+// em Latin-1, em que o í (0xED) também começa um substituto UTF-16.
+func TestRoundTripKeepsBytesOutsideUTF8(t *testing.T) {
+	for _, s := range []string{
+		"\xed\xe3o", "para\xedso", "\xed\xa0", "\xed\xa0o!", "\xed\xbf\xe3",
+		"\xed\xa0\xbd", "\xed\xa0\xbd\xed\xb8\x80", "\xed\xa0\xbd\xed\xa0\xbd\xed\xb8\x80", "\xed\x9f\xbf",
+	} {
+		if v, err := Parse(Marshal(s)); err != nil || v != s {
+			t.Errorf("%q virou %q (%v)", s, v, err)
+		}
+	}
+	if out := string(Marshal("\xed\xa0\xbdx")); out != `"\ud83dx"` {
+		t.Errorf("substituto isolado virou %q", out)
+	}
+}
+
 func TestParseRejectsInvalid(t *testing.T) {
 	for _, in := range []string{``, `{`, `[1,]`, `{"a" 1}`, `{"a":1} x`, `"abc`, `tru`, `-`, `"\x"`} {
 		if _, err := Parse([]byte(in)); err == nil {

@@ -349,6 +349,15 @@ func AppendUnit(buf []byte, u uint16) []byte {
 	return utf8.AppendRune(buf, rune(u))
 }
 
+// Surrogate lê o substituto isolado que AppendUnit gravou no começo de s, se houver.
+// Em um texto fora de UTF-8, o 0xED pode ser só um caractere.
+func Surrogate[T string | []byte](s T) (u uint16, ok bool) {
+	if len(s) < 3 || s[0] != 0xED || s[1]&0xE0 != 0xA0 || s[2]&0xC0 != 0x80 {
+		return 0, false
+	}
+	return 0xD000 | uint16(s[1]&0x3F)<<6 | uint16(s[2]&0x3F), true
+}
+
 // Marshal grava v de forma compacta, com os mesmos escapes de JSON.stringify.
 func Marshal(v any) []byte { return appendValue(nil, v, "", "") }
 
@@ -437,8 +446,17 @@ func appendString(buf []byte, s string) []byte {
 			esc = `\f`
 		case c < 0x20:
 			esc = `\u00` + string(hexDigits[c>>4]) + string(hexDigits[c&15])
-		case c == 0xED && i+2 < len(s) && s[i+1] >= 0xA0:
-			esc = fmt.Sprintf(`\u%04x`, uint16(c&0x0F)<<12|uint16(s[i+1]&0x3F)<<6|uint16(s[i+2]&0x3F))
+		case c == 0xED:
+			u, ok := Surrogate(s[i:])
+			if !ok {
+				continue
+			}
+			// Parse juntaria os escapes de um par em um caractere só.
+			if low, ok := Surrogate(s[i+3:]); ok && u < 0xDC00 && low >= 0xDC00 {
+				i += 5
+				continue
+			}
+			esc = fmt.Sprintf(`\u%04x`, u)
 			skip = 3
 		default:
 			continue
