@@ -1,6 +1,10 @@
 package ojson
 
-import "bytes"
+import (
+	"bytes"
+	"unicode/utf16"
+	"unicode/utf8"
+)
 
 // maxGaps limita a soma dos espaços copiados para itens novos: repetidos em milhões
 // de itens, os de um arquivo hostil esgotariam a memória.
@@ -12,7 +16,7 @@ const maxGaps = 1 << 20
 // com o valor que vale, o último. original precisa ter sido aceito por Parse,
 // a menos do que houver em volta da raiz, que é copiado.
 func Rewrite(original []byte, v any) []byte {
-	r := rewriter{parser: parser{data: original, pos: max(0, bytes.IndexAny(original, "{["))}, gaps: maxGaps}
+	r := rewriter{parser: parser{data: original, pos: max(0, bytes.IndexAny(original, "{[")), notFinite: true}, gaps: maxGaps}
 	r.out = append(make([]byte, 0, len(original)), original[:r.pos]...)
 	r.value(v)
 	return append(r.out, original[r.pos:]...)
@@ -38,11 +42,71 @@ func (r *rewriter) value(v any) {
 		}
 	}
 	start := r.pos
-	if old, _ := r.parser.value(); old == v {
+	old, _ := r.parser.value()
+	was, wasText := old.(string)
+	text, isText := v.(string)
+	switch {
+	case old == v:
 		r.out = append(r.out, r.data[start:r.pos]...)
-	} else {
+	case wasText && isText:
+		r.out = appendEdited(r.out, r.data[start+1:r.pos-1], was, text)
+	default:
 		r.out = appendValue(r.out, v, "", "")
 	}
+}
+
+// appendEdited grava s no lugar de old, escrito no arquivo como raw, e só refaz os
+// escapes do trecho que mudou: o começo e o fim em comum são copiados.
+func appendEdited(buf, raw []byte, old, s string) []byte {
+	head, tail, most := 0, 0, min(len(old), len(s))
+	for head < most && old[head] == s[head] {
+		head++
+	}
+	for tail < most-head && old[len(old)-1-tail] == s[len(s)-1-tail] {
+		tail++
+	}
+	// from e to são posições em raw; fromText e toText, as mesmas em old.
+	var from, to, fromText, toText int
+	for {
+		if toText <= head {
+			from, fromText = to, toText
+		}
+		if toText >= len(old)-tail {
+			break
+		}
+		n, size := unit(raw[to:])
+		to, toText = to+n, toText+size
+	}
+	middle := appendString(nil, s[fromText:len(s)-(len(old)-toText)])
+	start := len(buf)
+	buf = append(append(buf, '"'), raw[:from]...)
+	buf = append(append(buf, middle[1:len(middle)-1]...), raw[to:]...)
+	buf = append(buf, '"')
+	// Dois substitutos sem par que ficaram vizinhos seriam lidos como um caractere só.
+	if got, _ := (&parser{data: buf, pos: start}).str(); got != s {
+		return appendString(buf[:start], s)
+	}
+	return buf
+}
+
+// unit mede o primeiro caractere de um texto JSON já validado: os bytes que ele ocupa em
+// raw e os que tem depois de lido.
+func unit(raw []byte) (n, size int) {
+	if raw[0] != '\\' {
+		_, n = utf8.DecodeRune(raw)
+		return n, n
+	}
+	if raw[1] != 'u' {
+		return 2, 1
+	}
+	u, _ := (&parser{data: raw, pos: 2}).hex4()
+	if len(raw) >= 12 && raw[6] == '\\' && raw[7] == 'u' {
+		low, _ := (&parser{data: raw, pos: 8}).hex4()
+		if utf16.DecodeRune(rune(u), rune(low)) != utf8.RuneError {
+			return 12, 4
+		}
+	}
+	return 6, len(AppendUnit(nil, u))
 }
 
 func (r *rewriter) object(o *Object) {

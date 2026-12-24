@@ -279,7 +279,7 @@ func (a *app) slotLine(c *ui.Context, p palette, s library.Slot, cols slotCols) 
 	switch {
 	case data == nil:
 	case data.failed:
-		heroes, spent, gold = "Não consegui ler", "—", "—"
+		heroes, spent, gold = data.failure(), "—", "—"
 	default:
 		heroes, spent, gold = data.names(), data.time(), data.money()
 	}
@@ -296,7 +296,7 @@ func (a *app) slotLine(c *ui.Context, p palette, s library.Slot, cols slotCols) 
 					ui.Text(c, line).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
 				case "HERÓIS":
 					color := p.secondary
-					if data != nil && data.failed {
+					if data != nil && data.failed && !data.locked {
 						color = p.danger
 					}
 					ui.Text(c, heroes).FontSize(13).TextColor(color).SingleLine().Tooltip(heroes)
@@ -366,6 +366,9 @@ func (a *app) slotDetail(c *ui.Context, p palette, s library.Slot, data *summary
 	switch {
 	case data == nil:
 		ui.Text(c, "Lendo o save…").FontSize(13).TextColor(p.muted)
+		return
+	case data.locked:
+		ui.Text(c, "Este save tem senha. Abra-o para informá-la.").FontSize(13).TextColor(p.secondary)
 		return
 	case data.failed:
 		ui.Text(c, "Não consegui ler este save. O arquivo continua como estava.").FontSize(13).TextColor(p.danger)

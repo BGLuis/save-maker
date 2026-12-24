@@ -101,17 +101,23 @@ var ErrNotFinite = errors.New("json: NaN ou Infinity")
 const maxDepth = 10000
 
 type parser struct {
-	data  []byte
-	pos   int
-	depth int
+	data      []byte
+	pos       int
+	depth     int
+	notFinite bool // NaN e Infinity viram Number
 }
 
 // Parse lê um documento JSON completo. Um BOM UTF-8 inicial é ignorado.
-func Parse(data []byte) (any, error) {
+func Parse(data []byte) (any, error) { return parse(data, false) }
+
+// ParseNotFinite é Parse para os jogos que gravam NaN e Infinity, que viram Number.
+func ParseNotFinite(data []byte) (any, error) { return parse(data, true) }
+
+func parse(data []byte, notFinite bool) (any, error) {
 	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
 		data = data[3:]
 	}
-	p := &parser{data: data}
+	p := &parser{data: data, notFinite: notFinite}
 	v, err := p.value()
 	if err != nil {
 		return nil, err
@@ -155,6 +161,7 @@ func (p *parser) value() (any, error) {
 	if p.pos >= len(p.data) {
 		return nil, errUnexpectedEnd
 	}
+	start := p.pos
 	switch c := p.data[p.pos]; {
 	case c == '{':
 		return p.object()
@@ -163,6 +170,9 @@ func (p *parser) value() (any, error) {
 	case c == '"':
 		return p.str()
 	case p.literal("NaN"), p.literal("Infinity"), p.literal("-Infinity"):
+		if p.notFinite {
+			return Number(p.data[start:p.pos]), nil
+		}
 		return nil, ErrNotFinite
 	case c == '-' || (c >= '0' && c <= '9'):
 		return p.number()

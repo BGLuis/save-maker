@@ -31,8 +31,8 @@ type layer struct {
 }
 
 // layers está na ordem de tentativa. As camadas sem assinatura ficam no fim: o
-// raw-zlib, que aceita quase qualquer coisa, e depois dele o lzma e o brotli, para
-// que um save que já abria não mude de formato.
+// raw-zlib, que aceita quase qualquer coisa, e depois dele o lzma, o brotli e o lzf,
+// para que um save que já abria não mude de formato.
 var layers = []layer{
 	{"lzstring", true, func(data []byte, _ int) []byte {
 		out, _ := lzstring.DecompressFromBase64(data)
@@ -66,6 +66,7 @@ var layers = []layer{
 	{"raw-zlib", false, unflate, toFlate},
 	{"lzma", false, unlzma, toLZMA},
 	{"brotli", false, unbrotli, toBrotli},
+	{"lzf", false, unlzf, toLZF},
 }
 
 func layerNamed(name string) *layer {
@@ -92,6 +93,7 @@ type pad struct {
 	head, tail string
 	width      int
 	eol        string
+	packed     string // o LZF como estava, para um save sem edição sair igual
 }
 
 func (c container) String() string {
@@ -248,6 +250,9 @@ func unwrap(data []byte, limit int, try func(data []byte, box container) bool) e
 			if l.text {
 				around.width, around.eol = lineBreaks(text)
 			}
+			if l.name == "lzf" {
+				around.packed = string(in)
+			}
 			if err := walk(out, box.add(l, around), depth+1); err != errNotJSON {
 				return err
 			}
@@ -329,9 +334,13 @@ func (c container) wrap(data []byte) []byte {
 		names = slices.Concat([]string{c.outer}, c.inner)
 	}
 	for i, name := range slices.Backward(names) {
-		data = layerNamed(name).wrap(data)
+		plain := data
+		data = layerNamed(name).wrap(plain)
 		if i < len(c.pads) && c.pads[i] != (pad{}) {
 			p := c.pads[i]
+			if p.packed != "" && bytes.Equal(unlzf([]byte(p.packed), len(plain)+1), plain) {
+				data = []byte(p.packed)
+			}
 			if p.width > 0 {
 				data = breakLines(data, p.width, p.eol)
 			}

@@ -14,10 +14,7 @@ import (
 
 const engineES3 = "Unity (Easy Save 3)"
 
-var (
-	errNotES3       = errors.New("não é um save do Easy Save 3")
-	errES3Encrypted = errors.New("o conteúdo não é JSON nem gzip: o save do Easy Save 3 pode estar criptografado com senha, o que ainda não é suportado")
-)
+var errNotES3 = errors.New("não é um save do Easy Save 3")
 
 // es3Doc é um save do Easy Save 3: um JSON com cada valor da raiz dentro de
 // {"__type":…,"value":…}. O texto do arquivo é a única cópia dos dados, e uma
@@ -26,8 +23,9 @@ var (
 // https://docs.moodkie.com/easy-save-3/es3-supported-types/
 type es3Doc struct {
 	TreeOnly
-	box container
-	raw []byte
+	box  container
+	raw  []byte
+	lock *es3Lock // nil num save sem senha
 }
 
 // openES3 reconhece o save pelos tipos na raiz ou, se eles faltam, pela extensão.
@@ -61,9 +59,25 @@ func openES3(data []byte, box container, ext string) (Document, error) {
 }
 
 func (d *es3Doc) Engine() string            { return engineES3 }
-func (d *es3Doc) Container() string         { return d.box.describeJSON() }
-func (d *es3Doc) Bytes() ([]byte, error)    { return d.box.wrap(d.raw), nil }
 func (d *es3Doc) snapshot() ([]byte, error) { return d.raw, nil }
+
+func (d *es3Doc) Container() string {
+	switch {
+	case d.lock == nil:
+		return d.box.describeJSON()
+	case d.box.bare():
+		return "senha"
+	}
+	return "senha + " + d.box.String()
+}
+
+func (d *es3Doc) Bytes() ([]byte, error) {
+	data := d.box.wrap(d.raw)
+	if d.lock != nil {
+		data = d.lock.encrypt(data)
+	}
+	return data, nil
+}
 
 func (d *es3Doc) restore(data []byte) error {
 	d.raw = data

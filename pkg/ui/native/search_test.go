@@ -231,10 +231,17 @@ func TestSaveAs(t *testing.T) {
 		t.Errorf("recentes: %v", h.a.lib.Recent)
 	}
 	h.has("Salvo como file2.rpgsave")
+	if h.HasText("cópia") {
+		t.Errorf("não havia o que copiar: %q", h.Texts())
+	}
 
 	saveAs(other)
 	if !bytes.Equal(read(t, other+".bak"), []byte(mvBody)) || gold(t, other) != 100 {
 		t.Error("o slot trocado precisa de .bak")
+	}
+	h.has("Salvo como file3.rpgsave")
+	if h.HasText("Salvo como file3.rpgsave (") {
+		t.Errorf("a cópia de sempre não precisa de aviso: %q", h.Texts())
 	}
 
 	h.typeGold("7")

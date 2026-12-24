@@ -13,17 +13,8 @@ import (
 
 // Backup copia path para path.bak, se path existir.
 func Backup(path string) error {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := WriteAtomic(path+".bak", data); err != nil {
-		return fmt.Errorf("não foi possível criar o backup: %w", err)
-	}
-	return nil
+	_, _, err := new(Session).target(path)
+	return err
 }
 
 // WriteAtomic grava por arquivo temporário e renomeação, para que uma queda no

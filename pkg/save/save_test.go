@@ -81,7 +81,7 @@ func TestUntouchedSaveIsByteIdentical(t *testing.T) {
 		fixtures + "file2.rpgsave", fixtures + "sample.rvdata2", fixtures + "sample.rvdata",
 		fixtures + "sample.rxdata", "testdata/Save01.lsd", "testdata/easysave.es3", iniSample, nrbfSample, ue4Sample, ue5Sample,
 		godotData + "config.cfg", godotData + "dicionario.save", godotData + "objetos.sav", godotData + "sequencia.dat",
-		pgmmvSample,
+		pgmmvSample, pixelCrushersSample, vis4Sample, vis5Sample,
 	} {
 		raw, err := os.ReadFile(src)
 		if err != nil {
@@ -338,7 +338,8 @@ func TestContainersRoundTrip(t *testing.T) {
 	// Os "?" viram "/" no base64 e "_" no base64url, o que diferencia os dois.
 	text := `{"party":{"_gold":7,"n":"ação 剣  ???"}}`
 	for _, name := range []string{"none", "gzip", "zlib", "raw-zlib", "zlib-utf8", "raw-zlib-utf8", "none+lzstring", "zlib+lzstring", "none+base64",
-		"zstd", "lz4", "bzip2", "xz", "lzma", "brotli", "none+base64url", "none+base64url-nopad", "zstd+base64url", "none+base64url+brotli"} {
+		"zstd", "lz4", "bzip2", "xz", "lzma", "brotli", "none+base64url", "none+base64url-nopad", "zstd+base64url", "none+base64url+brotli",
+		"lzf", "lzf+base64", "none+base64+lzf"} {
 		raw, err := Import([]byte(text), name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -578,7 +579,7 @@ func TestBackupKeepsVersionBeforeTheSession(t *testing.T) {
 	path := copyFixture(t, fixtures+"sample.rmmzsave")
 	original, _ := os.ReadFile(path)
 	f := mustOpen(t, path)
-	for _, g := range []int{10, 20} {
+	for _, g := range []int{10, 20, 30} {
 		mustEdit(t, f, func(d Document) error { return d.SetGold(g) })
 		if err := f.Save(""); err != nil {
 			t.Fatal(err)
@@ -588,9 +589,23 @@ func TestBackupKeepsVersionBeforeTheSession(t *testing.T) {
 	if err != nil || !bytes.Equal(backup, original) {
 		t.Error("o segundo salvamento sobrescreveu o backup do original")
 	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*.tmp")); len(left) > 0 {
-		t.Errorf("sobraram temporários: %v", left)
+	// Nem temporários nem uma cópia por gravação.
+	if left := fileNames(t, filepath.Dir(path)); !slices.Equal(left, []string{"sample.rmmzsave", "sample.rmmzsave.bak"}) {
+		t.Errorf("ficaram na pasta: %v", left)
 	}
+}
+
+func fileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
 }
 
 func TestInventoryMergesGameDatabase(t *testing.T) {

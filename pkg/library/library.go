@@ -120,10 +120,12 @@ var (
 	onlyVer    = regexp.MustCompile(`(?i)^v?\d+(\.\d+)*\s*\|?\s*`)
 	slotNumber = regexp.MustCompile(`(?i)(?:file|slot|savedata|save)(\d+)`)
 	pgmmvSlot  = regexp.MustCompile(`(?i)^play_(\d+)(?:\.\d+)?\.json$`)
+	sgbSlot    = regexp.MustCompile(`(?i)^save_(\d+)(?:\.\d+)?\.sgs$`)
+	visSlot    = regexp.MustCompile(`(?i)^savegame(\d+)(?:\.\d+)?\.dat$`)
 )
 
 func generic(name string) bool {
-	names := []string{"", ".", "data", "www", "fixtures", "tests", "default", "temp", "tmp", "jogo", "game"}
+	names := []string{"", ".", "data", "www", "fixtures", "tests", "default", "temp", "tmp", "jogo", "game", "savegames", "saved"}
 	return saveStem.MatchString(name) || isSaveDir(name) || slices.Contains(names, strings.ToLower(name))
 }
 
@@ -278,6 +280,12 @@ var slotExtensions = []string{".rpgsave", ".rmmzsave", ".rvdata2", ".rvdata", ".
 // slotOf devolve o número do slot no nome do arquivo, ou false se não for um save.
 func slotOf(name string) (int, bool) {
 	m := pgmmvSlot.FindStringSubmatch(name)
+	if m == nil {
+		m = sgbSlot.FindStringSubmatch(name)
+	}
+	if m == nil {
+		m = visSlot.FindStringSubmatch(name)
+	}
 	if slices.Contains(slotExtensions, strings.ToLower(filepath.Ext(name))) {
 		// A pasta de saves também guarda global e config; a de dados do VX Ace tem os
 		// mesmos .rvdata2 que os saves.

@@ -58,7 +58,7 @@ func levelMovesExp(f *save.File) bool {
 	if err != nil {
 		return false
 	}
-	doc, err := save.Decode(f.Path, raw, f.DB)
+	doc, err := f.Reread(f.Path, raw, f.DB)
 	if err != nil {
 		return false
 	}
