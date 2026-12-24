@@ -273,28 +273,37 @@ func (e *xmlElem) node(key string) Node {
 		e = e.nested.root
 		n.Type = e.name
 	}
-	v, _ := convert(nil, e.text)
-	number, isNumber := v.(ojson.Number)
 	switch {
-	case e.list || len(e.kids) > 0:
+	case e.list:
+		n.Kind, n.Children = "array", len(e.kids)
+		return n
+	case len(e.kids) > 0:
 		n.Kind, n.Children = "object", len(e.kids)
-		if e.list {
-			n.Kind = "array"
-		}
 		return n
 	case e.null:
 		n.Kind, n.ReadOnly = "null", true
 		return n
+	}
+	n.Value, n.ReadOnly = e.text, e.split || acXMLEnums[e.name]
+	v, _ := convert(nil, e.text)
+	number, isNumber := v.(ojson.Number)
+	isNumber = isNumber && string(number) == e.text
+	switch {
 	case acXMLTexts[e.name]:
 		n.Kind = "string"
 	case e.text == "true" || e.text == "false":
 		n.Kind = "bool"
-	case isNumber && string(number) == e.text, acXMLDecimals[e.name] && e.text != "":
+	case acXMLDecimals[e.name]:
+		n.Kind = "number"
+		// O jogo grava 1 em um campo decimal, e o .0 mostra que ele não é um inteiro.
+		if isNumber && !isDecimal(e.text) {
+			n.Value += ".0"
+		}
+	case isNumber:
 		n.Kind = "number"
 	default:
 		n.Kind = "string"
 	}
-	n.Value, n.ReadOnly = e.text, e.split || acXMLEnums[e.name]
 	return n
 }
 

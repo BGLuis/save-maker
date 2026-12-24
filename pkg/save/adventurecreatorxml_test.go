@@ -56,6 +56,10 @@ func TestACXMLShowsTheKindOfEachField(t *testing.T) {
 	for _, c := range []struct{ path, kind, value string }{
 		{"principal/mainData/currentPlayerID", "number", "0"},
 		{"principal/mainData/cursorIsOff", "bool", "false"},
+		// O jogo grava 1 em um campo decimal, e a janela diz o tipo pelo valor.
+		{"principal/mainData/timeScale", "number", "1.0"},
+		{"principal/playerData/0/playerLocX", "number", "-1.5"},
+		{"cenas/0/allScriptData/1/data/fadeTime", "number", "0.0"},
 		{"principal/mainData/previousSceneName", "string", ""},
 		{"principal/mainData/persistentScriptData", "array", ""},
 		{"principal/mainData/runtimeVariablesData", "string", "4:12|9:250|11:Mira & <Téo>:-1"},
@@ -92,6 +96,8 @@ func TestACXMLEditChangesOnlyItsBytes(t *testing.T) {
 		{"principal/mainData/menuLockData", "", "2:True|8:False", ""},
 		{"principal/mainData/timeScale", "1.5", "<timeScale>1<", "<timeScale>1.5<"},
 		{"principal/mainData/timeScale", "2", "<timeScale>1<", "<timeScale>2<"},
+		{"principal/mainData/timeScale", "1.0", "<timeScale>1<", "<timeScale>1<"},
+		{"principal/mainData/timeScale", "1", "<timeScale>1<", "<timeScale>1<"},
 		{"principal/mainData/cursorIsOff", "TRUE", "<cursorIsOff>false", "<cursorIsOff>true"},
 		{"principal/playerData/0/playerLocX", "3", "-1.5", "3"},
 		{"cenas/0/sceneNumber", "8", "<sceneNumber>2", "<sceneNumber>8"},
@@ -108,6 +114,12 @@ func TestACXMLEditChangesOnlyItsBytes(t *testing.T) {
 		want := strings.Replace(text, c.old, c.next, 1)
 		if got := acText(t, f); got != want {
 			t.Errorf("%s:\n%s\nesperava\n%s", c.path, got, want)
+		}
+		if f.CanUndo() != (want != text) || f.Dirty() != (want != text) {
+			t.Errorf("%s: %q conta como edição: %v", c.path, c.value, f.CanUndo())
+		}
+		if want == text {
+			continue
 		}
 		if ok, err := f.Undo(); !ok || err != nil || acText(t, f) != text {
 			t.Errorf("%s: desfazer não restaurou o arquivo: %v", c.path, err)
@@ -152,6 +164,7 @@ func TestACXMLWritesTextTheGameReadsBack(t *testing.T) {
 func TestACXMLRefusesWhatTheGameWouldNotRead(t *testing.T) {
 	text := string(readSample(t, acXMLSample))
 	text = strings.Replace(text, "<activeLists />", `<activeLists xsi:nil="true" />`, 1)
+	text = strings.Replace(text, "<playerLocX>-1.5</playerLocX>", "<playerLocX />", 1)
 	text = strings.Replace(text, "<menuLockData>", "<menuLockData><!-- nota -->", 1)
 	f := decodeAC(t, "a.save", text)
 	for _, c := range [][2]string{
@@ -174,7 +187,8 @@ func TestACXMLRefusesWhatTheGameWouldNotRead(t *testing.T) {
 		{"principal/playerData/0/tempTeleportPlayerStartMethod", "Outro"},
 		{"principal/playerData/00/playerID", "1"},
 		{"principal/playerData/PlayerData/playerID", "1"},
-		{"cenas/0/activeLists", "x"}, // xsi:nil
+		{"principal/playerData/0/playerLocX", "abc"}, // vazio, mas decimal
+		{"cenas/0/activeLists", "x"},                 // xsi:nil="true"
 		{"cenas/0/allScriptData/0/data", "x"},
 		{"cenas/0/allScriptData/0/data/_optionLabels", "a\x01"},
 		{"cenas/0/allScriptData/0/data/lastOption", "1.5"},
@@ -318,7 +332,7 @@ func FuzzACXML(f *testing.F) {
 					continue
 				}
 				now := nrbfLeaves(t, again.(*acDoc).withoutLists(), nil)
-				if len(now) != len(leaves) || now[i].Value != v {
+				if len(now) != len(leaves) || strings.TrimSuffix(now[i].Value, ".0") != v {
 					t.Fatalf("trocar %v por %q mudou a árvore: %+v", leaf.path, v, now)
 				}
 			}
