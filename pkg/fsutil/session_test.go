@@ -301,3 +301,16 @@ func TestSessionLeavesAnUnreadableFileAlone(t *testing.T) {
 	}
 	holds(t, filepath.Dir(path), map[string]string{"a.json": "original", "a.json.bak": "antigo"})
 }
+
+// Com um link no lugar do save, gravar no .bak trocaria a única cópia do original.
+func TestSessionDoesNotReuseTheFileBeingReplaced(t *testing.T) {
+	path := put(t, filepath.Join(t.TempDir(), "a.json"), "original")
+	var s Session
+	s.must(t, path, "um", path+".bak")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	link(t, os.Symlink, path+".bak", path)
+	s.must(t, path+".bak", "dois", path+".bak.bak")
+	holds(t, filepath.Dir(path), map[string]string{"a.json": "dois", "a.json.bak": "dois", "a.json.bak.bak": "original"})
+}

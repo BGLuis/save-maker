@@ -48,8 +48,8 @@ func (s *Session) Write(path string, data []byte) (string, error) {
 }
 
 // target copia path, a menos que ele tenha o que a sessão gravou ou o que já está na
-// última cópia, e devolve o nome da cópia. Um link no lugar da cópia não serve: pode
-// apontar para o próprio path.
+// última cópia, e devolve o nome da cópia. Ela não serve se, por um link, for o
+// próprio path, que vai ser trocado.
 func (s *Session) target(path string) (*target, string, error) {
 	i := slices.IndexFunc(s.targets, func(t target) bool { return t.path == path || stands(path, t.path) })
 	if i < 0 {
@@ -65,10 +65,8 @@ func (s *Session) target(path string) (*target, string, error) {
 	if missing || sha256.Sum256(data) == t.written {
 		return t, "", nil
 	}
-	if info, err := os.Lstat(t.backup); err == nil && info.Mode().IsRegular() {
-		if copied, err := os.ReadFile(t.backup); err == nil && bytes.Equal(copied, data) {
-			return t, t.backup, nil
-		}
+	if copied, err := os.ReadFile(t.backup); err == nil && bytes.Equal(copied, data) && !stands(path, t.backup) {
+		return t, t.backup, nil
 	}
 	name, err := s.backup(path, data)
 	if err != nil {
