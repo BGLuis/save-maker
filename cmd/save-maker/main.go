@@ -378,10 +378,9 @@ func runImport(args []string, out io.Writer) error {
 	if err := save.CheckImportTarget(paths[1]); err != nil {
 		return err
 	}
-	if _, err := fsutil.BackupKeeping(paths[1], paths[0]); err != nil {
-		return err
-	}
-	if err := fsutil.WriteAtomic(paths[1], raw); err != nil {
+	var session fsutil.Session
+	session.Keep(paths[0])
+	if _, err := session.Write(paths[1], raw); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "Save gravado em %s\n", paths[1])

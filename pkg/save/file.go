@@ -28,15 +28,16 @@ type File struct {
 	Path string
 	Doc  Document
 	DB   *gamedb.DB
+	// Session guarda as cópias feitas desde a abertura. Quem reabre o save depois de
+	// gravar nele por fora precisa passá-la adiante, ou a cópia do original se perde.
+	Session *fsutil.Session
+	// Backup é a cópia do que a última gravação trocou; vazio se nenhuma guarda.
+	Backup string
 
 	undo, redo [][]byte
 	saved      []byte
 	dirty      bool
-	backedUp   bool
 	password   string // vazia num save que abre sem ela
-	// touched são os arquivos abertos, gravados e copiados nesta sessão. Um backup
-	// novo não pode cair sobre eles: um pode ser a única cópia do original.
-	touched []string
 }
 
 // Open abre um save e procura o banco de dados do jogo ao lado dele.
@@ -57,7 +58,8 @@ func OpenWithPassword(path, password string) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
-	f := &File{Path: abs, Doc: doc, DB: db, password: password, touched: []string{abs}}
+	f := &File{Path: abs, Doc: doc, DB: db, password: password, Session: new(fsutil.Session)}
+	f.Session.Keep(abs)
 	if f.saved, err = doc.snapshot(); err != nil {
 		return nil, err
 	}
@@ -267,7 +269,7 @@ func (f *File) Dirty() bool { return f.dirty }
 // Save grava em dst, ou no arquivo de origem se dst for vazio. O arquivo
 // existente é copiado para .bak na primeira gravação da sessão, para que o
 // backup continue sendo a versão anterior às edições. Se o .bak for um arquivo
-// desta sessão, a cópia ganha outro nome.
+// desta sessão, a cópia ganha outro nome; Backup diz qual.
 func (f *File) Save(dst string) error {
 	if dst == "" {
 		dst = f.Path
@@ -283,22 +285,11 @@ func (f *File) Save(dst string) error {
 	if _, err := f.Reread(filepath.Base(dst), data, f.DB); err != nil {
 		return fmt.Errorf("o save gerado não pôde ser relido e não foi gravado: %w", err)
 	}
-	backup := ""
-	if dst != f.Path || !f.backedUp {
-		if backup, err = fsutil.BackupKeeping(dst, f.touched...); err != nil {
-			return err
-		}
-	}
-	if err := fsutil.WriteAtomic(dst, data); err != nil {
+	backup, err := f.Session.Write(dst, data)
+	if err != nil {
 		return err
 	}
-	if dst != f.Path {
-		f.touched = append(f.touched, dst)
-	}
-	if backup != "" {
-		f.touched = append(f.touched, backup)
-	}
-	f.Path, f.backedUp, f.dirty = dst, true, false
+	f.Path, f.Backup, f.dirty = dst, backup, false
 	f.saved, err = f.Doc.snapshot()
 	return err
 }

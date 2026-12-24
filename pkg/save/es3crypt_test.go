@@ -477,18 +477,36 @@ func TestSavingABackupOverTheSaveKeepsBoth(t *testing.T) {
 	}
 }
 
-// Ir a outro arquivo e voltar é uma gravação nova, mas o .bak ainda é o original.
-func TestSavingBackAndForthKeepsTheOriginal(t *testing.T) {
+// Ir a outro arquivo e voltar não é uma sessão nova: cada .bak ainda é o original, e
+// não se faz cópia do que esta sessão gravou.
+func TestSavingBackAndForthKeepsTheOriginals(t *testing.T) {
 	path := copyFixture(t, es3Fixture)
+	dir := filepath.Dir(path)
+	other, replaced := filepath.Join(dir, "Outro.es3"), `{"gold":{"__type":"int","value":1}}`
+	os.WriteFile(other, []byte(replaced), 0o644)
 	f := mustOpen(t, path)
-	for i, dst := range []string{path, filepath.Join(filepath.Dir(path), "Outro.es3"), path} {
-		mustEdit(t, f, func(d Document) error { return d.SetGold(1000 + i) })
-		if err := f.Save(dst); err != nil {
-			t.Fatal(err)
+	for i := range 4 {
+		for _, dst := range []string{path, other} {
+			mustEdit(t, f, func(d Document) error { return d.SetGold(1000 + i) })
+			if err := f.Save(dst); err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if i == 0 {
+				want = dst + ".bak"
+			}
+			if f.Backup != want {
+				t.Errorf("gravação %d em %s: disse que a cópia é %q", i, filepath.Base(dst), f.Backup)
+			}
 		}
 	}
-	if got, _ := os.ReadFile(path + ".bak"); string(got) != readES3(t) {
-		t.Error("o original se perdeu")
+	for path, want := range map[string]string{path: readES3(t), other: replaced} {
+		if got, _ := os.ReadFile(path + ".bak"); string(got) != want {
+			t.Errorf("o original de %s se perdeu", filepath.Base(path))
+		}
+	}
+	if names := fileNames(t, dir); len(names) != 4 {
+		t.Errorf("ficaram na pasta: %v", names)
 	}
 }
 

@@ -303,3 +303,77 @@ func TestToolImportKeepsLockedSave(t *testing.T) {
 		})
 	}
 }
+
+// Reabrir o save depois do import não é uma sessão nova: a cópia do original fica, e o
+// cartão só promete a que guarda o conteúdo trocado.
+func TestToolImportKeepsTheOriginal(t *testing.T) {
+	root, path, exported := tlExported(t)
+	h := gameScreen(t, root)
+	h.drop(path)
+	h.Advance(time.Second)
+	h.typeGold("5000")
+	h.Key(ui.Cmd, ui.KeyS)
+	for range 2 {
+		h.a.screen = gameView
+		h.Frame()
+		h.tlImport(exported, path)
+		h.has("Save importado")
+		if h.HasText("O anterior ficou") || gold(t, path) != 777 || h.a.doc.gold != 777 {
+			t.Errorf("ouro %d no disco e %d no editor: %q", gold(t, path), h.a.doc.gold, h.Texts())
+		}
+		h.a.job.state = ready
+	}
+	h.a.screen = saveView
+	h.Frame()
+	h.typeGold("888")
+	h.Key(ui.Cmd, ui.KeyS)
+	if gold(t, path) != 888 || string(read(t, path+".bak")) != mvBody {
+		t.Error("o original se perdeu")
+	}
+	if _, err := os.Stat(path + ".bak.bak"); err == nil {
+		t.Error("fez cópia do que a sessão gravou")
+	}
+}
+
+// O caminho de quem recupera a cópia: abre, salva por cima do save e importa.
+func TestToolImportAfterSavingABackup(t *testing.T) {
+	root, _, _ := tlExported(t)
+	original := string(read(t, "../../save/testdata/easysave.es3"))
+	damaged := `{"gold":{"__type":"int","value":1}}`
+	path := write(t, filepath.Join(t.TempDir(), "SaveFile.es3"), damaged)
+	write(t, path+".bak", original)
+	f, err := save.Open(path + ".bak")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported := write(t, filepath.Join(t.TempDir(), "a.json"), string(f.Export()))
+	h := gameScreen(t, root)
+	h.drop(path + ".bak")
+	h.Advance(time.Second)
+	h.typeGold("5000")
+	h.a.saveDialog = func(string, string) (string, error) { return path, nil }
+	h.Key(ui.Cmd|ui.Shift, ui.KeyS)
+	h.deliver()
+	h.a.screen = gameView
+	h.Frame()
+	h.tlImport(exported, path)
+	h.has("Save importado")
+	if h.HasText("O anterior ficou") {
+		t.Errorf("prometeu uma cópia que não fez: %q", h.Texts())
+	}
+	if string(read(t, path+".bak")) != original || string(read(t, path+".bak.bak")) != damaged || gold(t, path) != 250 {
+		t.Error("o import perdeu um dos arquivos")
+	}
+}
+
+func TestToolImportKeepsItsSource(t *testing.T) {
+	root, path, exported := tlExported(t)
+	source := string(read(t, exported))
+	write(t, path+".bak", source)
+	h := gameScreen(t, root)
+	h.tlImport(path+".bak", path)
+	h.has("Save importado", "O anterior ficou na cópia .bak.bak.")
+	if string(read(t, path+".bak")) != source || string(read(t, path+".bak.bak")) != mvBody || gold(t, path) != 777 {
+		t.Error("o import perdeu um dos arquivos")
+	}
+}
